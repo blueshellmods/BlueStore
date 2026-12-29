@@ -37,7 +37,7 @@ void SettingsScreen::saveSettings() {
     using namespace rapidjson;
     
     // safeguard: don't save empty strings, store defaults instead
-    if (currentTheme.empty()) currentTheme = "auto";
+    if (currentTheme.empty()) currentTheme = "dark";
     if (currentLanguage.empty()) currentLanguage = "en-us";
     if (currentAccentColor.empty()) currentAccentColor = "darkgray";
     
@@ -84,7 +84,7 @@ void SettingsScreen::loadSettings() {
     using namespace rapidjson;
     
     // defaults
-    currentTheme = "auto";
+    currentTheme = "dark";
     currentResolution = std::to_string(SCREEN_HEIGHT) + "p";
     currentLanguage = "en-us";
     currentAccentColor = "darkgray";
@@ -164,7 +164,7 @@ void SettingsScreen::loadSettings() {
     else if (currentAccentColor == "lightgray")
         HBAS::ThemeManager::setAccentColor(fromRGB(200, 200, 200));
     else if (currentAccentColor == "darkgray")
-        HBAS::ThemeManager::setAccentColor(fromRGB(30, 30, 30));
+        HBAS::ThemeManager::setAccentColor(fromRGB(10, 24, 56));
 }
 
 void SettingsScreen::loadSettingsStatic() {

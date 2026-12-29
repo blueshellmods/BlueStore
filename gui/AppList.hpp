@@ -53,7 +53,7 @@ public:
 	// default number of items per row TODO: save this value as config
 	int R = 3;
 
-	int sortMode = RECENT;
+	int sortMode = POPULARITY;
 	bool useBannerIcons = true;
 
 	void launchSettings();

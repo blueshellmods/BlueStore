@@ -13,12 +13,12 @@ namespace HBAS::ThemeManager
     // Misc variables
     inline bool isDarkMode = false;
 
-    inline int preferredTheme = THEME_AUTO;
+    inline int preferredTheme = THEME_DARK;
     void setAccentColor(rgb color);
 
     // Colours
     inline CST_Color background = {0xff, 0xff, 0xff, 0xff};
-    inline CST_Color sidebarColor = {30, 30, 30, 0xff};
+    inline CST_Color sidebarColor = {10, 24, 56, 0xff};
     // inline CST_Color sidebarColor = {0x12, 0x34, 0x99, 0xff};
     inline CST_Color textPrimary = {0x00, 0x00, 0x00, 0xff};
     inline CST_Color textSecondary = {0x50, 0x50, 0x50, 0xff};

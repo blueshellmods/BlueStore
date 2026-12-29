@@ -426,6 +426,33 @@ bool AppList::process(InputEvents* event)
 	return ret;
 }
 
+// BlueStore background: a blue gradient with soft bubbles
+static void drawBubbles(const CST_Rect& area)
+{
+	auto renderer = RootDisplay::renderer;
+
+	// gradient, drawn as thin horizontal strips from lighter to darker blue
+	for (int y = 0; y < area.h; y += 4)
+	{
+		int fade = area.h - y;
+		CST_SetDrawColorRGBA(renderer, 5 + 13 * fade / area.h, 11 + 51 * fade / area.h, 30 + 90 * fade / area.h, 0xff);
+		CST_Rect strip = { area.x, y, area.w, 4 };
+		CST_FillRect(renderer, &strip);
+	}
+
+	// each bubble: x and y in percent of the area, then radius
+	const int bubbles[][3] = { {8, 82, 60}, {19, 30, 22}, {31, 93, 95}, {44, 58, 16}, {57, 18, 44},
+		{66, 76, 34}, {78, 40, 70}, {90, 90, 48}, {96, 12, 26}, {50, 98, 30} };
+
+	for (auto& b : bubbles)
+	{
+		int x = area.x + area.w * b[0] / 100;
+		int y = area.h * b[1] / 100;
+		CST_filledCircleRGBA(renderer, x, y, b[2], 0x6c, 0xb8, 0xff, 0x16);
+		CST_filledCircleRGBA(renderer, x - b[2] / 3, y - b[2] / 3, b[2] / 4, 0xff, 0xff, 0xff, 0x20);
+	}
+}
+
 void AppList::render(Element* parent)
 {
 	if (this->parent == NULL)
@@ -437,8 +464,13 @@ void AppList::render(Element* parent)
 
 	if (parent != NULL)
 	{
-		CST_SetDrawColor(RootDisplay::renderer, HBAS::ThemeManager::background);
-		CST_FillRect(RootDisplay::renderer, &dimens);
+		if (HBAS::ThemeManager::isDarkMode)
+			drawBubbles(dimens);
+		else
+		{
+			CST_SetDrawColor(RootDisplay::renderer, HBAS::ThemeManager::background);
+			CST_FillRect(RootDisplay::renderer, &dimens);
+		}
 	}
 
 	super::render(parent);

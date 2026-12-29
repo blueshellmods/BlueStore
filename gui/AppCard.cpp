@@ -63,6 +63,12 @@ AppCard::AppCard(Package& package, AppList* list)
 	this->width = 85;
 #else
 	icon->resize(256, ICON_SIZE);
+
+	// see-through rounded tile behind each app
+	hasBackground = true;
+	backgroundColor = fromRGB(0x1c, 0x3f, 0x7a);
+	backgroundOpacity = 0xb0;
+	cornerRadius = 12;
 #endif
 	float effectiveScale = getEffectiveScale();
 	statusicon->resize(30 * effectiveScale, 30 * effectiveScale);
