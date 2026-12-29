@@ -3,7 +3,7 @@
 #include "../libs/get/src/Get.hpp"
 
 #include "../libs/chesto/src/Button.hpp"
-#include "../libs/chesto/src/EKeyboard.hpp"
+#include "GlassKeyboard.hpp"
 #include "../libs/chesto/src/ImageElement.hpp"
 #include "../libs/chesto/src/ListElement.hpp"
 #include "../libs/chesto/src/TextElement.hpp"
@@ -58,7 +58,10 @@ public:
 
 	void launchSettings();
 	bool hideSidebar = true;
-	EKeyboard* keyboard;
+	GlassKeyboard* keyboard;
+
+	// opens the app shown in the Featured banner
+	std::function<void()> featuredAction;
 
 	void rebuildUI(); // common method for managing non-appcard elements
 

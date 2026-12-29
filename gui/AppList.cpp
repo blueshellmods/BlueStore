@@ -69,12 +69,10 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 	nowPlayingIcon->tag = TAG_NOW_PLAYING_ICON;
 #endif
 
-	keyboard = createNode<EKeyboard>();
-	auto effectiveScale = getEffectiveScale();
+	keyboard = createNode<GlassKeyboard>();
 
-	R = (SCREEN_WIDTH - 400) / 260 + hideSidebar;
-	this->x = 400 * effectiveScale - 260 * effectiveScale * hideSidebar;
-	sidebar->width = this->x - 35 * effectiveScale; // width of the sidebar is space between edge and applist
+	R = 4;
+	this->x = 75;
 
 	// the offset of how far along scroll'd we are
 	this->y = 0;
@@ -125,10 +123,8 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 	};
 
 	// keyboard input callback
-	keyboard->hasRoundedKeys = true;
 	keyboard->typeAction = std::bind(&AppList::keyboardInputCallback, this);
-	keyboard->preventEnterAndTab = true;
-	keyboard->width = SCREEN_HEIGHT * effectiveScale - 20;
+	keyboard->width = 700;
 	keyboard->updateSize();
 
 	useBannerIcons = true;
@@ -243,17 +239,15 @@ bool AppList::process(InputEvents* event)
 
 	// R is the number of cards per row, let's figure it out based on app card size
 	// and screen size
-	R = (SCREEN_WIDTH - 400) / 260 + hideSidebar;
-	auto effectiveScale = getEffectiveScale();
+	R = 4;
 
-	if (event->pressed(ZL_BUTTON) || event->pressed(L_BUTTON))
+	// touches on the top tab bar belong to the tabs, not to cards scrolled under it
+	if ((event->isTouchDown() || event->isTouchUp()) && event->touchIn(0, 0, SCREEN_WIDTH, 84))
+		return false;
+
+	if (event->pressed(X_BUTTON) && sidebar->curCategory == 1 && featuredAction)
 	{
-		hideSidebar = !hideSidebar;
-		R = (SCREEN_WIDTH - 400) / 260 + hideSidebar;
-		this->x = 400 * effectiveScale - 260 * effectiveScale * hideSidebar;
-		sidebar->width = this->x - 35 * effectiveScale; // width of the sidebar is space between edge and applist
-		sidebar->addHints();
-		update();
+		featuredAction();
 		return true;
 	}
 
@@ -337,14 +331,9 @@ bool AppList::process(InputEvents* event)
 			if (this->highlighted < (int)appCards.size() && appCards[this->highlighted])
 				appCards[this->highlighted]->elasticCounter = NO_HIGHLIGHT;
 
-			// if we got a LEFT key while on the left most edge already, transfer to categories
+			// stop at the left edge
 			if (this->highlighted % R == 0 && event->held(LEFT_BUTTON))
-			{
-				this->highlighted = -1;
-				this->sidebar->highlighted = this->sidebar->curCategory;
-				mainDisplay->playSFX();
-				return true;
-			}
+				return false;
 
 			// similarly, prevent a RIGHT from wrapping to the next line
 			if (this->highlighted % R == (R - 1) && event->held(RIGHT_BUTTON)) 
@@ -395,7 +384,7 @@ bool AppList::process(InputEvents* event)
 			event->wheelScroll = 1;
 
 		// special case, scroll when we're on the bottom row of the top of the not-yet-scrolled screen
-		else if (this->y == 0 && normalizedY > SCREEN_HEIGHT / 2)
+		else if (this->y == 0 && normalizedY > SCREEN_HEIGHT - curTile->height)
 			event->wheelScroll -= 0.5;
 
 		// if we're out of range below, recenter at bottom row
@@ -448,8 +437,9 @@ static void drawBubbles(const CST_Rect& area)
 	{
 		int x = area.x + area.w * b[0] / 100;
 		int y = area.h * b[1] / 100;
-		CST_filledCircleRGBA(renderer, x, y, b[2], 0x6c, 0xb8, 0xff, 0x16);
-		CST_filledCircleRGBA(renderer, x - b[2] / 3, y - b[2] / 3, b[2] / 4, 0xff, 0xff, 0xff, 0x20);
+		// glassy look: a faint fill with a thin bright rim
+		CST_filledCircleRGBA(renderer, x, y, b[2], 0x8c, 0xc8, 0xff, 0x0c);
+		CST_roundedRectangleRGBA(renderer, x - b[2], y - b[2], x + b[2], y + b[2], b[2], 0xbe, 0xdc, 0xff, 0x38);
 	}
 }
 
@@ -460,7 +450,7 @@ void AppList::render(Element* parent)
 
 	// draw a white background, screen dims wide
 	CST_Rect dimens = { 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT };
-	dimens.x = this->x - 35;
+	dimens.x = 0;
 
 	if (parent != NULL)
 	{
@@ -566,6 +556,7 @@ void AppList::update()
 	);
 
 	appCards.clear();
+	featuredAction = nullptr;
 	
 	// the current category value from the sidebar
 	std::string curCategoryValue = sidebar->currentCatValue();
@@ -637,11 +628,33 @@ void AppList::update()
 		auto cardPtr = createNode<AppCard>(package, this);
 		cardPtr->tag = TAG_APP_CARD;
 		cardPtr->index = appCards.size();
-		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 9 * effectiveScale), 145 + (cardPtr->height + 15) * (cardPtr->index / R));
+		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 9 * effectiveScale), (curCategoryValue == "_all" ? 385 : 165) + (cardPtr->height + 15) * (cardPtr->index / R));
 		cardPtr->hidden = isInitialLoad; // if first, load, hide until we finish loading
 		cardPtr->update();
 
 		appCards.push_back(cardPtr);
+
+		// the first app on the All tab also gets the big Featured banner
+		if (curCategoryValue == "_all" && appCards.size() == 1)
+		{
+			auto banner = createNode<Element>();
+			banner->tag = TAG_APP_CARD;
+			banner->position(25, 165);
+			banner->width = 1085;
+			banner->height = 200;
+			banner->hasBackground = true;
+			banner->backgroundColor = fromRGB(0x22, 0x57, 0xc4);
+			banner->cornerRadius = 24;
+			banner->touchable = true;
+			banner->action = cardPtr->action;
+			featuredAction = cardPtr->action;
+
+			auto white = &HBAS::ThemeManager::textPrimary;
+			banner->createNode<TextElement>("Featured", 17, white)->position(32, 28);
+			banner->createNode<TextElement>(package.getTitle().c_str(), 44, white)->position(32, 60);
+			banner->createNode<TextElement>(package.getShortDescription().c_str(), 18, white)->position(32, 125);
+			banner->createNode<TextElement>("Tap or press X to view", 16, white)->position(32, 162);
+		}
 
 		//  progress callback every 10 apps to prevent the first load spinner from locking up
 		// (first building of each AppCard is uncached, and has to slowly render textures)
@@ -654,7 +667,7 @@ void AppList::update()
 
 	// add quit button
 	if (quitBtn) {
-		quitBtn->position(SCREEN_HEIGHT * effectiveScale + 260 * hideSidebar, 70);
+		quitBtn->position(SCREEN_HEIGHT * effectiveScale + 260 * hideSidebar, 100);
 
 #if defined(_3DS) || defined(_3DS_MOCK)
 		quitBtn->position(SCREEN_WIDTH - quitBtn->width - 5, 20);
@@ -679,7 +692,7 @@ void AppList::update()
 
 		// category text
 		if (category) {
-			category->position(20, 90);
+			category->position(20, 100);
 			category->setText(std::string(i18n("listing.search") + " \"") + sidebar->searchQuery + "\"");
 			category->update();
 			category->unhide();
@@ -754,7 +767,7 @@ void AppList::update()
 
 		// category text
 		if (category) {
-			category->position(20, 90);
+			category->position(20, 100);
 			category->setText(sidebar->currentCatName());
 			category->update();
 			category->unhide();

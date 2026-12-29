@@ -25,6 +25,7 @@ MainDisplay::MainDisplay()
 	sidebar = createNode<Sidebar>();
 	appList = createNode<AppList>(nullptr, sidebar);
 	sidebar->appList = appList;
+	sidebar->moveToFront(); // draw the tab bar above the apps
 
 	needsRedraw = true;
 
