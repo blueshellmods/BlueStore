@@ -365,7 +365,7 @@ void AppDetails::moreByAuthor()
 {
 	const char* author = this->package->getAuthor().c_str();
 	appList->sidebar->searchQuery = std::string(author);
-	appList->sidebar->curCategory = 0;
+	appList->sidebar->curCategory = TOTAL_CATS - 1;
 	appList->update();
 	appList->y = 0;
 	appList->keyboard->hidden = true;

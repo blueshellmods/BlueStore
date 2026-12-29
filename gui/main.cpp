@@ -41,7 +41,7 @@
 #if defined(__WIIU__)
 void setPlatformPwd()
 {
-#define HBAS_PATH ROOT_PATH "wiiu/apps/appstore"
+#define HBAS_PATH ROOT_PATH "wiiu/apps/bluestore"
 
 	// create and cd into the appstore directory
 	mkpath(HBAS_PATH);

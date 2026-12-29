@@ -290,7 +290,7 @@ bool MainDisplay::process(InputEvents* event)
 #endif
 
 		// update active repos according to the metarepo
-		bool isOnline = checkMetaRepoForUpdates(get.get());
+		bool isOnline = true; // BlueStore only uses its own app list
 
 		// actually download the repos
 		get->update();

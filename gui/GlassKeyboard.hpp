@@ -100,7 +100,7 @@ private:
 	CST_Color white = { 0xff, 0xff, 0xff, 0xff };
 
 	int keyX(int i) { return i == (int)keys.size() - 1 ? 0 : (i % 10) * (width / 10); }
-	int keyY(int i) { return (i / 10) * 52; }
+	int keyY(int i) { return i == (int)keys.size() - 1 ? 4 * 52 : (i / 10) * 52; }
 	int keyW(int i) { return i == (int)keys.size() - 1 ? width : width / 10; }
 
 	void press()

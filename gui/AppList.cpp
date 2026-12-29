@@ -34,8 +34,6 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 	auto quitBtn = createNode<Button>(i18n("listing.quit"), SELECT_BUTTON, isDark, 15);
 	quitBtn->tag = TAG_QUIT_BTN;
 	
-	auto creditsBtn = createNode<Button>(i18n("settings.title"), START_BUTTON, isDark, 15);
-	creditsBtn->tag = TAG_CREDITS_BTN;
 	
 	auto sortBtn = createNode<Button>(i18n("listing.adjustsort"), Y_BUTTON, isDark, 15);
 	sortBtn->tag = TAG_SORT_BTN;
@@ -82,7 +80,6 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 
 	// hide all UI elements initially (will be shown in update())
 	quitBtn->hide();
-	creditsBtn->hide();
 	sortBtn->hide();
 	keyboardBtn->hide();
 	backspaceBtn->hide();
@@ -104,7 +101,6 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 	};
 
 	// additional buttons
-	creditsBtn->action = std::bind(&AppList::launchSettings, this);
 	sortBtn->action = std::bind(&AppList::cycleSort, this);
 
 #if defined(MUSIC)
@@ -245,7 +241,7 @@ bool AppList::process(InputEvents* event)
 	if ((event->isTouchDown() || event->isTouchUp()) && event->touchIn(0, 0, SCREEN_WIDTH, 84))
 		return false;
 
-	if (event->pressed(X_BUTTON) && sidebar->curCategory == 1 && featuredAction)
+	if (event->pressed(X_BUTTON) && sidebar->curCategory == 0 && featuredAction)
 	{
 		featuredAction();
 		return true;
@@ -267,7 +263,7 @@ bool AppList::process(InputEvents* event)
 	// also make sure the children elements exist before trying the keyboard
 	// AND we're actually on the search category
 	// also if we're not in touchmode, always go in here regardless of any button presses (user can only interact with keyboard)
-	bool keyboardIsShowing = sidebar && sidebar->curCategory == 0 && !keyboard->hidden;
+	bool keyboardIsShowing = sidebar && sidebar->curCategory == TOTAL_CATS - 1 && !keyboard->hidden;
 	if (keyboardIsShowing) {
 		float effectiveScale = keyboard->getEffectiveScale();
 		int scaledWidth = (int)(keyboard->width * effectiveScale);
@@ -643,16 +639,23 @@ void AppList::update()
 			banner->width = 1085;
 			banner->height = 200;
 			banner->hasBackground = true;
-			banner->backgroundColor = fromRGB(0x22, 0x57, 0xc4);
+			banner->backgroundColor = fromRGB(0x3a, 0x7b, 0xe8);
+			banner->backgroundOpacity = 0x60;
 			banner->cornerRadius = 24;
 			banner->touchable = true;
 			banner->action = cardPtr->action;
 			featuredAction = cardPtr->action;
 
+			auto picture = banner->createNode<NetImageElement>(package.getIconUrl().c_str(),
+				[]() { return new ImageElement(RAMFS "res/default.png"); });
+			picture->resize(290, 170);
+			picture->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
+			picture->position(775, 15);
+
 			auto white = &HBAS::ThemeManager::textPrimary;
 			banner->createNode<TextElement>("Featured", 17, white)->position(32, 28);
 			banner->createNode<TextElement>(package.getTitle().c_str(), 44, white)->position(32, 60);
-			banner->createNode<TextElement>(package.getShortDescription().c_str(), 18, white)->position(32, 125);
+			banner->createNode<TextElement>(package.getShortDescription().substr(0, 70).c_str(), 18, white)->position(32, 125);
 			banner->createNode<TextElement>("Tap or press X to view", 16, white)->position(32, 162);
 		}
 
@@ -723,8 +726,8 @@ void AppList::update()
 			creditsBtn->position(quitBtn->x - 20 - creditsBtn->width, quitBtn->y);
 			creditsBtn->unhide();
 		}
-		if (sortBtn && creditsBtn && quitBtn) {
-			sortBtn->position(creditsBtn->x - 20 - sortBtn->width, quitBtn->y);
+		if (sortBtn && quitBtn) {
+			sortBtn->position(quitBtn->x - 20 - sortBtn->width, quitBtn->y);
 			sortBtn->unhide();
 		}
 

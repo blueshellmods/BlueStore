@@ -5,7 +5,7 @@
 #define META_REPO_2 "https://meta.fortheusers.org"
 
 // 4tu hardcoded repos as of this release, for wiiu/switch
-#define   WIIU_REPO "https://wiiu.cdn.fortheusers.org"
+#define   WIIU_REPO "https://blueshellmods.github.io/bluestore-apps"
 #define SWITCH_REPO "https://switch.cdn.fortheusers.org"
 
 // third party repos maintained by other teams for 3ds/wii
