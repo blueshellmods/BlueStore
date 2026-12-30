@@ -23,17 +23,31 @@ AppCard::AppCard(Package& package, AppList* list)
 
 		return new ImageElement(RAMFS "res/default.png"); }, !list);
 
-	auto textSize = 13 * getEffectiveScale();
+	static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
+	static CST_Color soft = { 0x9f, 0xbc, 0xea, 0xff };
+	static CST_Color navy = { 0x08, 0x18, 0x3a, 0xff };
 
-	version = createNode<TextElement>(("v" + package.getVersion()).c_str(), textSize, &HBAS::ThemeManager::textSecondary);
-	status = createNode<TextElement>(package.statusString(), textSize, &HBAS::ThemeManager::textSecondary);
-	appname = createNode<TextElement>(package.getTitle().c_str(), textSize + 3, &HBAS::ThemeManager::textPrimary);
-	author = createNode<TextElement>(package.getAuthor().c_str(), textSize, &HBAS::ThemeManager::textSecondary);
-	statusicon = createNode<ImageElement>((RAMFS "res/" + std::string(package.statusString()) + ".png").c_str());
+	appname = createNode<TextElement>(package.getTitle().c_str(), 17, &white);
+	fitText(appname, package.getTitle(), 232);
+	author = createNode<TextElement>(package.getAuthor().c_str(), 13, &soft);
+	fitText(author, package.getAuthor(), 140);
+
+	// small rounded tag showing whether it can be downloaded, updated or is installed
+	std::string state = package.statusString();
+	std::string label = state == "GET" ? "Get" : state == "UPDATE" ? "Update" : state == "INSTALLED" ? "Installed" : "Local";
+	pill = createNode<Element>();
+	pill->width = 78;
+	pill->height = 24;
+	pill->hasBackground = true;
+	pill->backgroundColor = state == "UPDATE" ? fromRGB(0xff, 0xd1, 0x5c)
+		: state == "INSTALLED" ? fromRGB(0x7d, 0xe3, 0xa8) : fromRGB(0xff, 0xff, 0xff);
+	pill->cornerRadius = 11;
+	auto pillText = pill->createNode<TextElement>(label.c_str(), 13, &navy);
+	pillText->position((pill->width - pillText->width) / 2, (pill->height - pillText->height) / 2);
 
 	// fixed width+height of one app card
-	this->width = 256;  // + 9px margins
-	this->height = ICON_SIZE + 45;
+	this->width = 256;
+	this->height = ICON_SIZE + 57;
 
 	this->touchable = true;
 
@@ -62,37 +76,60 @@ AppCard::AppCard(Package& package, AppList* list)
 	icon->resize(ICON_SIZE, ICON_SIZE);
 	this->width = 85;
 #else
-	icon->resize(256, ICON_SIZE);
+	icon->resize(240, ICON_SIZE - 12);
 
 	// see-through rounded tile behind each app
 	hasBackground = true;
-	backgroundColor = fromRGB(0x1c, 0x3f, 0x7a);
-	backgroundOpacity = 0xb0;
-	cornerRadius = 12;
+	backgroundColor = fromRGB(0x17, 0x35, 0x68);
+	backgroundOpacity = 0xc0;
+	cornerRadius = 18;
 #endif
-	float effectiveScale = getEffectiveScale();
-	statusicon->resize(30 * effectiveScale, 30 * effectiveScale);
 }
 
 void AppCard::update()
 {
-	int w, h;
+	icon->position(8, 8);
+	appname->position(12, icon->height + 16);
+	author->position(12, icon->height + 43);
+	pill->position(this->width - pill->width - 10, icon->height + 41);
+}
 
-	// update the position of the elements
+// shortens long names so they never spill out of the card
+void AppCard::fitText(TextElement* element, std::string text, int maxWidth)
+{
+	if (element->width <= maxWidth)
+		return;
 
-	icon->position(0, 0);
-	version->position(40, icon->height + 10);
-	status->position(40, icon->height + 25);
+	while (!text.empty() && element->width > maxWidth)
+	{
+		// remove one whole character, including multi-byte ones
+		while (!text.empty() && (text.back() & 0xC0) == 0x80)
+			text.pop_back();
+		if (!text.empty())
+			text.pop_back();
 
-	int spacer = this->width - 11; // 245 on 720p
+		element->setText(text + "...");
+		element->update();
+	}
+}
 
-	appname->getTextureSize(&w, &h);
-	appname->position(spacer - w, icon->height + 5);
+void AppCard::render(Element* parent)
+{
+	// don't spend time drawing cards that are off the screen (keeps the moving background smooth)
+	recalcPosition(parent);
+	if (yAbs > SCREEN_HEIGHT || yAbs + height < 0)
+		return;
 
-	author->getTextureSize(&w, &h);
-	author->position(spacer - w, icon->height + 25);
+	// white ring around the selected card
+	int counter = elasticCounter;
+	if (counter > NO_HIGHLIGHT)
+		elasticCounter = NO_HIGHLIGHT;
+	Element::render(parent);
+	elasticCounter = counter;
 
-	statusicon->position(4, icon->height + 10);
+	if (counter > NO_HIGHLIGHT)
+		for (int i = 1; i <= 4; i++)
+			CST_roundedRectangleRGBA(getRenderer(), xAbs - i, yAbs - i, xAbs + width + i, yAbs + height + i, cornerRadius + i, 0xff, 0xff, 0xff, 0xff);
 }
 
 void AppCard::displaySubscreen()

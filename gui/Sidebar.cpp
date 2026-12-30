@@ -6,7 +6,6 @@
 #endif
 
 // BlueStore: the categories are now a tab bar across the top of the screen
-static CST_Color tabNavy = { 0x08, 0x18, 0x3a, 0xff };
 static CST_Color tabWhite = { 0xff, 0xff, 0xff, 0xff };
 
 Sidebar::Sidebar()
@@ -19,11 +18,10 @@ Sidebar::Sidebar()
 	{
 		std::string label = i == 0 ? "Home" : i18n(cat_names[i]);
 		category[i].name = createNode<TextElement>(label.c_str(), 17, &tabWhite);
-		// a different size, because text is cached by words and size, not color
-		category[i].activeName = createNode<TextElement>(label.c_str(), 18, &tabNavy);
+		category[i].activeName = createNode<TextElement>(label.c_str(), 19, &tabWhite);
 	}
 
-	hint = createNode<TextElement>("A Open    X Featured    Y Sort    L / R Change tab", 17, &tabWhite);
+	hint = createNode<TextElement>("A  Open       X  Featured       Y  Sort       L / R  Tabs       -  Quit", 16, &tabWhite);
 	hint->position(32, SCREEN_HEIGHT - 32);
 }
 
@@ -51,6 +49,18 @@ bool Sidebar::process(InputEvents* event)
 				next = i;
 	}
 
+	// the footer's Sort and Quit can be tapped too
+	if (event->isTouchDown() && appList)
+	{
+		if (event->touchIn(270, SCREEN_HEIGHT - 42, 100, 42) && curCategory != TOTAL_CATS - 1)
+		{
+			appList->cycleSort();
+			return true;
+		}
+		if (event->touchIn(500, SCREEN_HEIGHT - 42, 90, 42))
+			RootDisplay::mainDisplay->requestQuit();
+	}
+
 	if (next == curCategory || !appList)
 		return false;
 
@@ -65,15 +75,15 @@ bool Sidebar::process(InputEvents* event)
 void Sidebar::render(Element* parent)
 {
 	auto renderer = RootDisplay::renderer;
-	CST_roundedBoxRGBA(renderer, 0, 0, SCREEN_WIDTH, 84, 1, 0x08, 0x18, 0x3a, 0xf4);
-	CST_roundedBoxRGBA(renderer, 0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, SCREEN_HEIGHT, 1, 0x08, 0x18, 0x3a, 0xf4);
+	// thin, mostly see-through bars with a hairline edge
+	CST_roundedBoxRGBA(renderer, 0, 0, SCREEN_WIDTH, 84, 1, 0x06, 0x12, 0x2e, 0xff);
+	CST_roundedBoxRGBA(renderer, 0, 83, SCREEN_WIDTH, 85, 1, 0x6e, 0xa8, 0xff, 0x40);
+	CST_roundedBoxRGBA(renderer, 0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, SCREEN_HEIGHT, 1, 0x06, 0x12, 0x2e, 0xff);
 
 	for (int i = 0; i < TOTAL_CATS; i++)
 	{
 		int tx = 220 + i * 130;
 		bool active = i == curCategory;
-		if (active)
-			CST_roundedBoxRGBA(renderer, tx, 18, tx + 122, 66, 22, 0xff, 0xff, 0xff, 0xff);
 
 		auto label = active ? category[i].activeName : category[i].name;
 		category[i].name->hidden = active;
@@ -82,6 +92,10 @@ void Sidebar::render(Element* parent)
 		int w, h;
 		label->getTextureSize(&w, &h);
 		label->position(tx + (122 - w) / 2, 42 - h / 2);
+
+		// short underline marks the open tab
+		if (active)
+			CST_roundedBoxRGBA(renderer, tx + 41, 66, tx + 81, 71, 2, 0x5a, 0xb4, 0xff, 0xff);
 	}
 
 	super::render(parent);

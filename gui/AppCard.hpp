@@ -19,6 +19,7 @@ public:
 	AppCard(Package& package, AppList* list = nullptr);
 	~AppCard();
 	void update();
+	void render(Element* parent) override;
 	void displaySubscreen();
 
 	std::shared_ptr<Package> package;
@@ -33,16 +34,14 @@ public:
 private:
 	static CST_Color gray, black;
 
-	// version
-	TextElement* version;
-	// status string
-	TextElement* status;
 	// app name
 	TextElement* appname;
 	// author
 	TextElement* author;
-	// download status icon
-	ImageElement* statusicon;
+	// Get / Update / Installed tag
+	Element* pill;
+
+	static void fitText(TextElement* element, std::string text, int maxWidth);
 };
 
 #endif

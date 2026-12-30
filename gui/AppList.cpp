@@ -11,7 +11,10 @@
 #include "../libs/chesto/src/EKeyboard.hpp"
 #include "../libs/chesto/src/RootDisplay.hpp"
 
+#include "HiddenApps.hpp"
+
 #include <algorithm>
+#include <cmath>
 #include <cstdlib> // std::rand, std::srand
 #include <ctime>   // std::time
 #include <filesystem>
@@ -70,7 +73,7 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 	keyboard = createNode<GlassKeyboard>();
 
 	R = 4;
-	this->x = 75;
+	this->x = 73;
 
 	// the offset of how far along scroll'd we are
 	this->y = 0;
@@ -177,13 +180,13 @@ void AppList::rebuildUI()
 	}
 	
 	if (keyboardBtn) {
-		keyboardBtn->updateText(i18n("listing.search"));
+		keyboardBtn->updateText(i18n("listing.togglekeyboard"));
 		keyboardBtn->dark = isDark;
 		keyboardBtn->needsRedraw = true;
 	}
 	
 	if (backspaceBtn) {
-		backspaceBtn->updateText(i18n("listing.backspace"));
+		backspaceBtn->updateText(i18n("listing.delete"));
 		backspaceBtn->dark = isDark;
 		backspaceBtn->needsRedraw = true;
 	}
@@ -214,17 +217,6 @@ void AppList::rebuildUI()
 		printf("Low memory mode detected, disabling banner icons\n");
 	}
 
-	auto effectiveScale = getEffectiveScale();
-#ifdef DEBUG_BUILD
-	if (nowPlayingText) {
-		nowPlayingText->setText(i18n("listing.debugwarning").c_str());
-		nowPlayingText->constrain(ALIGN_TOP | ALIGN_LEFT, 25);
-		nowPlayingText->setWrappedWidth(PANE_WIDTH + 20 * effectiveScale);
-		nowPlayingText->setColor(myRed);
-		nowPlayingText->update();
-	}
-#endif
-
 	// update current app listing
 	update();
 }
@@ -238,7 +230,8 @@ bool AppList::process(InputEvents* event)
 	R = 4;
 
 	// touches on the top tab bar belong to the tabs, not to cards scrolled under it
-	if ((event->isTouchDown() || event->isTouchUp()) && event->touchIn(0, 0, SCREEN_WIDTH, 84))
+	if ((event->isTouchDown() || event->isTouchUp())
+		&& (event->touchIn(0, 0, SCREEN_WIDTH, 84) || event->touchIn(0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, 42)))
 		return false;
 
 	if (event->pressed(X_BUTTON) && sidebar->curCategory == 0 && featuredAction)
@@ -411,7 +404,7 @@ bool AppList::process(InputEvents* event)
 	return ret;
 }
 
-// BlueStore background: a blue gradient with soft bubbles
+// BlueStore background: a deep blue gradient with slowly rising bubbles
 static void drawBubbles(const CST_Rect& area)
 {
 	auto renderer = RootDisplay::renderer;
@@ -420,22 +413,30 @@ static void drawBubbles(const CST_Rect& area)
 	for (int y = 0; y < area.h; y += 4)
 	{
 		int fade = area.h - y;
-		CST_SetDrawColorRGBA(renderer, 5 + 13 * fade / area.h, 11 + 51 * fade / area.h, 30 + 90 * fade / area.h, 0xff);
+		CST_SetDrawColorRGBA(renderer, 4 + 10 * fade / area.h, 9 + 39 * fade / area.h, 24 + 74 * fade / area.h, 0xff);
 		CST_Rect strip = { area.x, y, area.w, 4 };
 		CST_FillRect(renderer, &strip);
 	}
 
-	// each bubble: x and y in percent of the area, then radius
-	const int bubbles[][3] = { {8, 82, 60}, {19, 30, 22}, {31, 93, 95}, {44, 58, 16}, {57, 18, 44},
-		{66, 76, 34}, {78, 40, 70}, {90, 90, 48}, {96, 12, 26}, {50, 98, 30} };
+	// each bubble: x and y in percent of the area, radius, then rise speed (pixels per second)
+	const int bubbles[][4] = { {8, 82, 60, 16}, {19, 30, 22, 30}, {31, 93, 95, 11}, {44, 58, 16, 34}, {57, 18, 44, 20},
+		{66, 76, 34, 26}, {78, 40, 70, 13}, {90, 90, 48, 18}, {96, 12, 26, 28}, {50, 98, 30, 23} };
 
+	double seconds = CST_GetTicks() / 1000.0;
+	int i = 0;
 	for (auto& b : bubbles)
 	{
-		int x = area.x + area.w * b[0] / 100;
-		int y = area.h * b[1] / 100;
+		int radius = b[2];
+		// rise, and come back in from the bottom after leaving the top
+		int travel = area.h + radius * 2;
+		int start = area.h * b[1] / 100 + radius;
+		int y = travel - 1 - std::fmod(travel - 1 - start + seconds * b[3], travel) - radius;
+		// gentle side to side sway
+		int x = area.x + area.w * b[0] / 100 + (int)(std::sin(seconds * 0.6 + i++ * 1.7) * 14);
+
 		// glassy look: a faint fill with a thin bright rim
-		CST_filledCircleRGBA(renderer, x, y, b[2], 0x8c, 0xc8, 0xff, 0x0c);
-		CST_roundedRectangleRGBA(renderer, x - b[2], y - b[2], x + b[2], y + b[2], b[2], 0xbe, 0xdc, 0xff, 0x38);
+		CST_filledCircleRGBA(renderer, x, y, radius, 0x8c, 0xc8, 0xff, 0x0c);
+		CST_roundedRectangleRGBA(renderer, x - radius, y - radius, x + radius, y + radius, radius, 0xbe, 0xdc, 0xff, 0x30);
 	}
 }
 
@@ -590,6 +591,11 @@ void AppList::update()
 		}
 	}
 
+	// leave out the apps listed in HiddenApps.hpp (anything already installed stays, so it can be removed)
+	packages.erase(std::remove_if(packages.begin(), packages.end(),
+		[](const Package& p) { return p.getStatus() == GET && isHiddenApp(p.getTitle(), p.getCategory()); }),
+		packages.end());
+
 	// sort the packages
 	if (sortMode == RANDOM)
 		std::shuffle(packages.begin(), packages.end(), randDevice);
@@ -629,7 +635,7 @@ void AppList::update()
 		auto cardPtr = createNode<AppCard>(package, this);
 		cardPtr->tag = TAG_APP_CARD;
 		cardPtr->index = appCards.size();
-		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 9 * effectiveScale), (curCategoryValue == "_all" ? 385 : 165) + (cardPtr->height + 15) * (cardPtr->index / R));
+		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 20), (curCategoryValue == "_all" ? 406 : 165) + (cardPtr->height + 20) * (cardPtr->index / R));
 		cardPtr->hidden = isInitialLoad; // if first, load, hide until we finish loading
 		cardPtr->update();
 
@@ -640,12 +646,12 @@ void AppList::update()
 		{
 			auto banner = createNode<Element>();
 			banner->tag = TAG_APP_CARD;
-			banner->position(25, 165);
-			banner->width = 1085;
-			banner->height = 200;
+			banner->position(25, 100);
+			banner->width = 1084;
+			banner->height = 250;
 			banner->hasBackground = true;
-			banner->backgroundColor = fromRGB(0x3a, 0x7b, 0xe8);
-			banner->backgroundOpacity = 0x60;
+			banner->backgroundColor = fromRGB(0x2f, 0x6b, 0xd6);
+			banner->backgroundOpacity = 0x58;
 			banner->cornerRadius = 24;
 			banner->touchable = true;
 			banner->action = cardPtr->action;
@@ -653,15 +659,26 @@ void AppList::update()
 
 			auto picture = banner->createNode<NetImageElement>(package.getIconUrl().c_str(),
 				[]() { return new ImageElement(RAMFS "res/default.png"); });
-			picture->resize(290, 170);
+			picture->resize(360, 210);
 			picture->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
-			picture->position(775, 15);
+			picture->position(704, 20);
 
-			auto white = &HBAS::ThemeManager::textPrimary;
-			banner->createNode<TextElement>("Featured", 17, white)->position(32, 28);
-			banner->createNode<TextElement>(package.getTitle().c_str(), 44, white)->position(32, 60);
-			banner->createNode<TextElement>(package.getShortDescription().substr(0, 70).c_str(), 18, white)->position(32, 125);
-			banner->createNode<TextElement>("Tap or press X to view", 16, white)->position(32, 162);
+			static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
+			static CST_Color soft = { 0xb9, 0xd2, 0xf7, 0xff };
+			static CST_Color navy = { 0x08, 0x18, 0x3a, 0xff };
+			banner->createNode<TextElement>("FEATURED", 14, &soft)->position(36, 30);
+			banner->createNode<TextElement>(package.getTitle().c_str(), 46, &white)->position(36, 56);
+			banner->createNode<TextElement>(package.getShortDescription().substr(0, 60).c_str(), 19, &soft)->position(36, 126);
+
+			auto view = banner->createNode<Element>();
+			view->position(36, 178);
+			view->width = 180;
+			view->height = 46;
+			view->hasBackground = true;
+			view->backgroundColor = fromRGB(0xff, 0xff, 0xff);
+			view->cornerRadius = 22;
+			auto viewText = view->createNode<TextElement>("View game", 19, &navy);
+			viewText->position((view->width - viewText->width) / 2, (view->height - viewText->height) / 2);
 		}
 
 		//  progress callback every 10 apps to prevent the first load spinner from locking up
@@ -680,7 +697,9 @@ void AppList::update()
 #if defined(_3DS) || defined(_3DS_MOCK)
 		quitBtn->position(SCREEN_WIDTH - quitBtn->width - 5, 20);
 #else
-		quitBtn->unhide();
+		// the footer shows these controls, so the old boxy buttons stay out of sight
+		// (their controller shortcuts still work while hidden)
+		quitBtn->hide();
 #endif
 	}
 
@@ -732,8 +751,7 @@ void AppList::update()
 			creditsBtn->unhide();
 		}
 		if (sortBtn && quitBtn) {
-			sortBtn->position(quitBtn->x - 20 - sortBtn->width, quitBtn->y);
-			sortBtn->unhide();
+			sortBtn->hide();
 		}
 
 #if defined(MUSIC)
@@ -775,15 +793,17 @@ void AppList::update()
 
 		// category text
 		if (category) {
-			category->position(20, 100);
+			bool home = curCategoryValue == "_all";
+			category->position(25, home ? 364 : 104);
 			category->setText(sidebar->currentCatName());
+			category->setSize(24);
 			category->update();
 			category->unhide();
 		}
 
 		// add the search type next to the category in a gray font
 		if (sortBlurb && category) {
-			sortBlurb->position(category->x + category->width + 15, category->y + 12);
+			sortBlurb->position(category->x + category->width + 15, category->y + 9);
 			sortBlurb->setText(i18n(sortingDescriptions[sortMode]).c_str());
 			sortBlurb->update();
 			sortBlurb->unhide();
@@ -907,6 +927,10 @@ void AppList::toggleAudio()
 
 void AppList::toggleKeyboard()
 {
+	// Y also means Sort, so only open the keyboard on the Search tab
+	if (sidebar->currentCatValue() != "_search")
+		return;
+
 	reorient();
 	keyboard->hidden = !keyboard->hidden;
 

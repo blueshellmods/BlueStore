@@ -378,7 +378,18 @@ bool MainDisplay::process(InputEvents* event)
 	// if (needsRedraw)
 	// 	appList->update();
 
-	return RootDisplay::process(event);
+	bool changed = RootDisplay::process(event);
+
+	// redraw about 30 times a second so the background bubbles keep moving
+	static int lastBubbleFrame = 0;
+	int ticks = CST_GetTicks();
+	if (event->noop && !showingSplash && !spinner && !hasScreens() && ticks - lastBubbleFrame >= 33)
+	{
+		lastBubbleFrame = ticks;
+		changed = true;
+	}
+
+	return changed;
 }
 
 int MainDisplay::updateLoader(void*, double progress)
