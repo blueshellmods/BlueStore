@@ -72,7 +72,7 @@ AppList::AppList(Get* get, Sidebar* sidebar)
 
 	keyboard = createNode<GlassKeyboard>();
 
-	R = 4;
+	R = 3;
 	this->x = 73;
 
 	// the offset of how far along scroll'd we are
@@ -227,7 +227,7 @@ bool AppList::process(InputEvents* event)
 
 	// R is the number of cards per row, let's figure it out based on app card size
 	// and screen size
-	R = 4;
+	R = 3;
 
 	// touches on the top tab bar belong to the tabs, not to cards scrolled under it
 	if ((event->isTouchDown() || event->isTouchUp())
@@ -650,8 +650,8 @@ void AppList::update()
 			banner->width = 1084;
 			banner->height = 250;
 			banner->hasBackground = true;
-			banner->backgroundColor = fromRGB(0x2f, 0x6b, 0xd6);
-			banner->backgroundOpacity = 0x58;
+			banner->backgroundColor = fromRGB(0x1b, 0x24, 0x3d);
+			banner->backgroundOpacity = 0xff;
 			banner->cornerRadius = 24;
 			banner->touchable = true;
 			banner->action = cardPtr->action;
@@ -659,15 +659,15 @@ void AppList::update()
 
 			auto picture = banner->createNode<NetImageElement>(package.getIconUrl().c_str(),
 				[]() { return new ImageElement(RAMFS "res/default.png"); });
-			picture->resize(360, 210);
+			picture->resize(500, 250);
 			picture->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
-			picture->position(704, 20);
+			picture->position(584, 0);
 
 			static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
 			static CST_Color soft = { 0xb9, 0xd2, 0xf7, 0xff };
 			static CST_Color navy = { 0x08, 0x18, 0x3a, 0xff };
-			banner->createNode<TextElement>("FEATURED", 14, &soft)->position(36, 30);
-			banner->createNode<TextElement>(package.getTitle().c_str(), 46, &white)->position(36, 56);
+			banner->createNode<TextElement>("Featured", 14, &soft)->position(36, 30);
+			banner->createNode<TextElement>(package.getTitle().c_str(), 50, &white)->position(36, 54);
 			banner->createNode<TextElement>(package.getShortDescription().substr(0, 60).c_str(), 19, &soft)->position(36, 126);
 
 			auto view = banner->createNode<Element>();
@@ -677,7 +677,7 @@ void AppList::update()
 			view->hasBackground = true;
 			view->backgroundColor = fromRGB(0xff, 0xff, 0xff);
 			view->cornerRadius = 22;
-			auto viewText = view->createNode<TextElement>("View game", 19, &navy);
+			auto viewText = view->createNode<TextElement>("View", 19, &navy);
 			viewText->position((view->width - viewText->width) / 2, (view->height - viewText->height) / 2);
 		}
 
@@ -712,7 +712,7 @@ void AppList::update()
 			keyboardBtn->position(quitBtn->x - 20 - keyboardBtn->width, quitBtn->y);
 			keyboardBtn->unhide();
 		}
-		keyboard->position(372 + (3 - R) * 132, 417);
+		keyboard->position(240, 417);
 		keyboard->unhide();
 		
 		keyboard->moveToFront();

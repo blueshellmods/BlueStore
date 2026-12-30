@@ -67,9 +67,9 @@ namespace HBAS::ThemeManager
         // Set colors for dark mode
         if (isDarkMode)
         {
-            background = {0x0e, 0x22, 0x4a, 0xff};
+            background = {0x0a, 0x0d, 0x16, 0xff};
             textPrimary = {0xff, 0xff, 0xff, 0xff};
-            textSecondary = {0xa9, 0xc4, 0xee, 0xff};
+            textSecondary = {0x8d, 0x96, 0xad, 0xff};
         }
         // Set colors for light mode
         else

@@ -7,6 +7,8 @@
 
 // BlueStore: the categories are now a tab bar across the top of the screen
 static CST_Color tabWhite = { 0xff, 0xff, 0xff, 0xff };
+static CST_Color tabMuted = { 0x8d, 0x96, 0xad, 0xff };
+static CST_Color tabInk = { 0x0a, 0x0d, 0x16, 0xff };
 
 Sidebar::Sidebar()
 	: ListElement()
@@ -16,9 +18,9 @@ Sidebar::Sidebar()
 
 	for (int i = 0; i < TOTAL_CATS; i++)
 	{
-		std::string label = i == 0 ? "Home" : i18n(cat_names[i]);
-		category[i].name = createNode<TextElement>(label.c_str(), 17, &tabWhite);
-		category[i].activeName = createNode<TextElement>(label.c_str(), 19, &tabWhite);
+		std::string label = i == 0 ? "Home" : std::string(cat_value[i]) == "mod" ? "Mods" : i18n(cat_names[i]);
+		category[i].name = createNode<TextElement>(label.c_str(), 17, &tabMuted);
+		category[i].activeName = createNode<TextElement>(label.c_str(), 17, &tabInk);
 	}
 
 	hint = createNode<TextElement>("A  Open       X  Featured       Y  Sort       L / R  Tabs       -  Quit", 16, &tabWhite);
@@ -75,10 +77,9 @@ bool Sidebar::process(InputEvents* event)
 void Sidebar::render(Element* parent)
 {
 	auto renderer = RootDisplay::renderer;
-	// thin, mostly see-through bars with a hairline edge
-	CST_roundedBoxRGBA(renderer, 0, 0, SCREEN_WIDTH, 84, 1, 0x06, 0x12, 0x2e, 0xff);
-	CST_roundedBoxRGBA(renderer, 0, 83, SCREEN_WIDTH, 85, 1, 0x6e, 0xa8, 0xff, 0x40);
-	CST_roundedBoxRGBA(renderer, 0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, SCREEN_HEIGHT, 1, 0x06, 0x12, 0x2e, 0xff);
+	// solid backing so scrolled tiles pass cleanly underneath
+	CST_roundedBoxRGBA(renderer, 0, 0, SCREEN_WIDTH, 84, 1, 0x0a, 0x0d, 0x16, 0xf8);
+	CST_roundedBoxRGBA(renderer, 0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, SCREEN_HEIGHT, 1, 0x0a, 0x0d, 0x16, 0xf8);
 
 	for (int i = 0; i < TOTAL_CATS; i++)
 	{
@@ -89,13 +90,13 @@ void Sidebar::render(Element* parent)
 		category[i].name->hidden = active;
 		category[i].activeName->hidden = !active;
 
+		// white pill behind the open tab (drawn before its label)
+		if (active)
+			CST_roundedBoxRGBA(renderer, tx + 6, 22, tx + 116, 62, 20, 0xff, 0xff, 0xff, 0xff);
+
 		int w, h;
 		label->getTextureSize(&w, &h);
 		label->position(tx + (122 - w) / 2, 42 - h / 2);
-
-		// short underline marks the open tab
-		if (active)
-			CST_roundedBoxRGBA(renderer, tx + 41, 66, tx + 81, 71, 2, 0x5a, 0xb4, 0xff, 0xff);
 	}
 
 	super::render(parent);

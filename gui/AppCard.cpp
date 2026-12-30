@@ -28,9 +28,9 @@ AppCard::AppCard(Package& package, AppList* list)
 	static CST_Color navy = { 0x08, 0x18, 0x3a, 0xff };
 
 	appname = createNode<TextElement>(package.getTitle().c_str(), 17, &white);
-	fitText(appname, package.getTitle(), 232);
+	fitText(appname, package.getTitle(), 320);
 	author = createNode<TextElement>(package.getAuthor().c_str(), 13, &soft);
-	fitText(author, package.getAuthor(), 140);
+	fitText(author, package.getAuthor(), 230);
 
 	// small rounded tag showing whether it can be downloaded, updated or is installed
 	std::string state = package.statusString();
@@ -46,8 +46,8 @@ AppCard::AppCard(Package& package, AppList* list)
 	pillText->position((pill->width - pillText->width) / 2, (pill->height - pillText->height) / 2);
 
 	// fixed width+height of one app card
-	this->width = 256;
-	this->height = ICON_SIZE + 57;
+	this->width = 348;
+	this->height = 238;
 
 	this->touchable = true;
 
@@ -76,12 +76,12 @@ AppCard::AppCard(Package& package, AppList* list)
 	icon->resize(ICON_SIZE, ICON_SIZE);
 	this->width = 85;
 #else
-	icon->resize(240, ICON_SIZE - 12);
+	icon->resize(332, 170);
 
 	// see-through rounded tile behind each app
 	hasBackground = true;
-	backgroundColor = fromRGB(0x17, 0x35, 0x68);
-	backgroundOpacity = 0xc0;
+	backgroundColor = fromRGB(0x16, 0x1b, 0x29);
+	backgroundOpacity = 0xff;
 	cornerRadius = 18;
 #endif
 }
@@ -90,8 +90,8 @@ void AppCard::update()
 {
 	icon->position(8, 8);
 	appname->position(12, icon->height + 16);
-	author->position(12, icon->height + 43);
-	pill->position(this->width - pill->width - 10, icon->height + 41);
+	author->position(12, icon->height + 40);
+	pill->position(this->width - pill->width - 10, icon->height + 38);
 }
 
 // shortens long names so they never spill out of the card
@@ -128,7 +128,7 @@ void AppCard::render(Element* parent)
 	elasticCounter = counter;
 
 	if (counter > NO_HIGHLIGHT)
-		for (int i = 1; i <= 4; i++)
+		for (int i = 4; i <= 6; i++) // ring sits just off the tile
 			CST_roundedRectangleRGBA(getRenderer(), xAbs - i, yAbs - i, xAbs + width + i, yAbs + height + i, cornerRadius + i, 0xff, 0xff, 0xff, 0xff);
 }
 
