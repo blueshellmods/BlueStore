@@ -602,10 +602,59 @@ void AppList::update()
 	else
 		std::sort(packages.begin(), packages.end(), std::bind(&AppList::sortCompare, this, std::placeholders::_1, std::placeholders::_2));
 
-	// Pac-Man Duels always goes first on the All tab, so it keeps the Featured banner
+	// BlueStore's own apps come first on the All tab, ahead of the 4TU list
+	auto isOurs = [](const Package& p) {
+		return p.getIconUrl().find("blueshellmods") != std::string::npos;
+	};
 	if (curCategoryValue == "_all")
-		std::stable_partition(packages.begin(), packages.end(),
-			[](const Package& p) { return p.getPackageName() == "pacmanduels"; });
+		std::stable_partition(packages.begin(), packages.end(), isOurs);
+
+	// three Featured tiles across the top of the All tab
+	if (curCategoryValue == "_all")
+	{
+		static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
+		static CST_Color soft = { 0xb9, 0xd2, 0xf7, 0xff };
+		int slot = 0;
+		for (auto wanted : { "pacmanduels", "our64", "pro2vwii" })
+		{
+			for (auto& package : packages)
+			{
+				if (package.getPackageName() != wanted) continue;
+
+				// an off-screen card supplies the "open details" action
+				AppCard opener(package, this);
+				auto tile = createNode<Element>();
+				tile->tag = TAG_APP_CARD;
+				tile->position(25 + slot * 368, 100);
+				tile->width = 348;
+				tile->height = 286;
+				tile->hasBackground = true;
+				tile->backgroundColor = fromRGB(0x1b, 0x24, 0x3d);
+				tile->backgroundOpacity = 0xff;
+				tile->cornerRadius = 24;
+				tile->touchable = true;
+				tile->action = opener.action;
+				if (slot == 0) featuredAction = opener.action;
+
+				auto art = tile->createNode<NetImageElement>(package.getIconUrl().c_str(),
+					[]() { return new ImageElement(RAMFS "res/default.png"); });
+				art->resize(332, 190);
+				art->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
+				art->position(8, 8);
+
+				tile->createNode<TextElement>("Featured", 13, &soft)->position(20, 206);
+				tile->createNode<TextElement>(package.getTitle().c_str(), 26, &white)->position(20, 228);
+				slot++;
+				break;
+			}
+		}
+		if (std::none_of(packages.begin(), packages.end(), isOurs))
+		{
+			auto warn = createNode<TextElement>("BlueStore list did not load", 22, &white);
+			warn->tag = TAG_APP_CARD;
+			warn->position(25, 395);
+		}
+	}
 
 	// add AppCards for the packages belonging to the current category
 	for (auto& package : packages)
@@ -635,51 +684,11 @@ void AppList::update()
 		auto cardPtr = createNode<AppCard>(package, this);
 		cardPtr->tag = TAG_APP_CARD;
 		cardPtr->index = appCards.size();
-		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 20), (curCategoryValue == "_all" ? 406 : 165) + (cardPtr->height + 20) * (cardPtr->index / R));
+		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 20), (curCategoryValue == "_all" ? 430 : 165) + (cardPtr->height + 20) * (cardPtr->index / R));
 		cardPtr->hidden = isInitialLoad; // if first, load, hide until we finish loading
 		cardPtr->update();
 
 		appCards.push_back(cardPtr);
-
-		// the first app on the All tab also gets the big Featured banner
-		if (curCategoryValue == "_all" && appCards.size() == 1)
-		{
-			auto banner = createNode<Element>();
-			banner->tag = TAG_APP_CARD;
-			banner->position(25, 100);
-			banner->width = 1084;
-			banner->height = 250;
-			banner->hasBackground = true;
-			banner->backgroundColor = fromRGB(0x1b, 0x24, 0x3d);
-			banner->backgroundOpacity = 0xff;
-			banner->cornerRadius = 24;
-			banner->touchable = true;
-			banner->action = cardPtr->action;
-			featuredAction = cardPtr->action;
-
-			auto picture = banner->createNode<NetImageElement>(package.getIconUrl().c_str(),
-				[]() { return new ImageElement(RAMFS "res/default.png"); });
-			picture->resize(500, 250);
-			picture->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
-			picture->position(584, 0);
-
-			static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
-			static CST_Color soft = { 0xb9, 0xd2, 0xf7, 0xff };
-			static CST_Color navy = { 0x08, 0x18, 0x3a, 0xff };
-			banner->createNode<TextElement>("Featured", 14, &soft)->position(36, 30);
-			banner->createNode<TextElement>(package.getTitle().c_str(), 50, &white)->position(36, 54);
-			banner->createNode<TextElement>(package.getShortDescription().substr(0, 60).c_str(), 19, &soft)->position(36, 126);
-
-			auto view = banner->createNode<Element>();
-			view->position(36, 178);
-			view->width = 180;
-			view->height = 46;
-			view->hasBackground = true;
-			view->backgroundColor = fromRGB(0xff, 0xff, 0xff);
-			view->cornerRadius = 22;
-			auto viewText = view->createNode<TextElement>("View", 19, &navy);
-			viewText->position((view->width - viewText->width) / 2, (view->height - viewText->height) / 2);
-		}
 
 		//  progress callback every 10 apps to prevent the first load spinner from locking up
 		// (first building of each AppCard is uncached, and has to slowly render textures)
