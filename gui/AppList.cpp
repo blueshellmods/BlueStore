@@ -596,6 +596,11 @@ void AppList::update()
 	else
 		std::sort(packages.begin(), packages.end(), std::bind(&AppList::sortCompare, this, std::placeholders::_1, std::placeholders::_2));
 
+	// Pac-Man Duels always goes first on the All tab, so it keeps the Featured banner
+	if (curCategoryValue == "_all")
+		std::stable_partition(packages.begin(), packages.end(),
+			[](const Package& p) { return p.getPackageName() == "pacmanduels"; });
+
 	// add AppCards for the packages belonging to the current category
 	for (auto& package : packages)
 	{
