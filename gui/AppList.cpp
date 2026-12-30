@@ -1,3 +1,4 @@
+#include "VWii.hpp"
 #include "AboutScreen.hpp"
 #include "FeedbackCenter.hpp"
 #include "MainDisplay.hpp"
@@ -233,6 +234,22 @@ bool AppList::process(InputEvents* event)
 	if ((event->isTouchDown() || event->isTouchUp())
 		&& (event->touchIn(0, 0, SCREEN_WIDTH, 84) || event->touchIn(0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, 42)))
 		return false;
+
+	// All / Wii U / vWii switch: tap a pill, or cycle with ZL and ZR
+	int pick = -1;
+	if (event->pressed(ZL_BUTTON)) pick = (platform + 2) % 3;
+	if (event->pressed(ZR_BUTTON)) pick = (platform + 1) % 3;
+	for (int i = 0; i < 3; i++)
+		if (event->isTouchDown() && event->touchIn(this->x + 25 + i * 112, this->y + 94, 104, 36))
+			pick = i;
+	if (pick >= 0)
+	{
+		platform = pick;
+		this->y = 0;
+		this->highlighted = -1;
+		update();
+		return true;
+	}
 
 	if (event->pressed(X_BUTTON) && sidebar->curCategory == 0 && featuredAction)
 	{
@@ -560,9 +577,17 @@ void AppList::update()
 
 	// all packages TODO: move some of this filtering logic into main get library
 	// if it's a search, do a search query through get rather than using all packages
-	auto packages = (curCategoryValue == "_search")
-		? get->search(sidebar->searchQuery)
-		: get->list();
+	bool searching = curCategoryValue == "_search";
+	std::vector<Package> packages;
+	if (platform != 2)
+		packages = searching ? get->search(sidebar->searchQuery) : get->list();
+	if (platform != 1)
+	{
+		vwiiStore().load();
+		for (auto& p : searching ? vwiiStore().get->search(sidebar->searchQuery) : vwiiStore().get->list())
+			if (vwiiStore().allowed.count(p.getPackageName()))
+				packages.push_back(p);
+	}
 
 	auto& localePackages = ((MainDisplay*)MainDisplay::mainDisplay)->localePackages;
 	// merge in locale package data if we have any
@@ -609,8 +634,28 @@ void AppList::update()
 	if (curCategoryValue == "_all")
 		std::stable_partition(packages.begin(), packages.end(), isOurs);
 
-	// three Featured tiles across the top of the All tab
-	if (curCategoryValue == "_all")
+	// platform pills under the tab bar
+	static const char* PLATFORMS[] = { "All", "Wii U", "vWii" };
+	for (int i = 0; i < 3; i++)
+	{
+		static CST_Color lit = { 0x0a, 0x0d, 0x16, 0xff };
+		static CST_Color dim = { 0x8d, 0x96, 0xad, 0xff };
+		auto pill = createNode<Element>();
+		pill->tag = TAG_APP_CARD;
+		pill->position(25 + i * 112, 94);
+		pill->width = 104;
+		pill->height = 36;
+		pill->hasBackground = true;
+		pill->backgroundColor = i == platform ? fromRGB(0xff, 0xff, 0xff) : fromRGB(0x16, 0x1b, 0x29);
+		pill->backgroundOpacity = 0xff;
+		pill->cornerRadius = 18;
+		auto text = pill->createNode<TextElement>(PLATFORMS[i], 17, i == platform ? &lit : &dim);
+		text->position((pill->width - text->width) / 2, (pill->height - text->height) / 2);
+	}
+
+	// the Featured apps are all Wii U, so the vWii view goes straight to the list
+	bool showFeatured = curCategoryValue == "_all" && platform != 2;
+	if (showFeatured)
 	{
 		static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
 		static CST_Color soft = { 0xb9, 0xd2, 0xf7, 0xff };
@@ -625,9 +670,9 @@ void AppList::update()
 				AppCard opener(package, this);
 				auto tile = createNode<Element>();
 				tile->tag = TAG_APP_CARD;
-				tile->position(25 + slot * 368, 100);
+				tile->position(25 + slot * 368, 142);
 				tile->width = 348;
-				tile->height = 286;
+				tile->height = 250;
 				tile->hasBackground = true;
 				tile->backgroundColor = fromRGB(0x1b, 0x24, 0x3d);
 				tile->backgroundOpacity = 0xff;
@@ -638,12 +683,12 @@ void AppList::update()
 
 				auto art = tile->createNode<NetImageElement>(package.getIconUrl().c_str(),
 					[]() { return new ImageElement(RAMFS "res/default.png"); });
-				art->resize(332, 190);
+				art->resize(332, 160);
 				art->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
 				art->position(8, 8);
 
-				tile->createNode<TextElement>("Featured", 13, &soft)->position(20, 206);
-				tile->createNode<TextElement>(package.getTitle().c_str(), 26, &white)->position(20, 228);
+				tile->createNode<TextElement>("Featured", 13, &soft)->position(20, 174);
+				tile->createNode<TextElement>(package.getTitle().c_str(), 26, &white)->position(20, 196);
 				slot++;
 				break;
 			}
@@ -652,13 +697,18 @@ void AppList::update()
 		{
 			auto warn = createNode<TextElement>("BlueStore list did not load", 22, &white);
 			warn->tag = TAG_APP_CARD;
-			warn->position(25, 395);
+			warn->position(380, 100);
 		}
 	}
 
 	// add AppCards for the packages belonging to the current category
 	for (auto& package : packages)
 	{
+		std::string cat = package.getCategory();
+		if (cat == "emulators") cat = "emu";
+		else if (cat == "utilities") cat = "tool";
+		else if (cat == "games" || cat == "demos") cat = "game";
+
 		if (curCategoryValue == "_misc")
 		{
 			// if we're on misc, filter out packages belonging to some category
@@ -668,7 +718,7 @@ void AppList::update()
 		else if (curCategoryValue != "_all" && curCategoryValue != "_search")
 		{
 			// if we're in a specific category, filter out package of different categories
-			if (curCategoryValue != package.getCategory())
+			if (curCategoryValue != cat)
 				continue;
 		}
 
@@ -684,7 +734,7 @@ void AppList::update()
 		auto cardPtr = createNode<AppCard>(package, this);
 		cardPtr->tag = TAG_APP_CARD;
 		cardPtr->index = appCards.size();
-		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 20), (curCategoryValue == "_all" ? 430 : 165) + (cardPtr->height + 20) * (cardPtr->index / R));
+		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 20), (showFeatured ? 452 : 213) + (cardPtr->height + 20) * (cardPtr->index / R));
 		cardPtr->hidden = isInitialLoad; // if first, load, hide until we finish loading
 		cardPtr->update();
 
@@ -728,7 +778,7 @@ void AppList::update()
 
 		// category text
 		if (category) {
-			category->position(20, 100);
+			category->position(20, 150);
 			category->setText(std::string(i18n("listing.search") + " \"") + sidebar->searchQuery + "\"");
 			category->update();
 			category->unhide();
@@ -802,8 +852,7 @@ void AppList::update()
 
 		// category text
 		if (category) {
-			bool home = curCategoryValue == "_all";
-			category->position(25, home ? 364 : 104);
+						category->position(25, showFeatured ? 402 : 150);
 			category->setText(sidebar->currentCatName());
 			category->setSize(24);
 			category->update();

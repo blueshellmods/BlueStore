@@ -29,6 +29,9 @@ using namespace Chesto;
 class AppList : public ListElement
 {
 public:
+	// 0 = All, 1 = Wii U, 2 = vWii
+	int platform = 0;
+
 	AppList(Get* get, Sidebar* sidebar);
 
 	bool process(InputEvents* event);

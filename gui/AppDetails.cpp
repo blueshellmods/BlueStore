@@ -1,3 +1,4 @@
+#include "VWii.hpp"
 #include <fstream>
 #include <sstream>
 
@@ -26,7 +27,8 @@ int AppDetails::lastFrameTime = 99;
 
 AppDetails::AppDetails(Package& package, AppList* appList, AppCard* appCard)
 	: package(std::make_shared<Package>(package))
-	, get(appList->get)
+	// vWii apps install and track through their own list
+	, get(package.getIconUrl().find("oscwii") != std::string::npos ? vwiiStore().get.get() : appList->get)
 	, appList(appList)
 	, appCard(appCard)
 {

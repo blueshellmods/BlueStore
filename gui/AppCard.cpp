@@ -10,7 +10,7 @@ AppCard::AppCard(Package& package, AppList* list)
 	icon = createNode<NetImageElement>(package.getIconUrl().c_str(), [list, package]
 		{
 		// if the icon fails to load, and we're offline, try to use one from the cache
-		auto iconSavePath = std::string(list->get->mPkg_path) + "/" + package.getPackageName() + "/icon.png";
+		auto iconSavePath = std::string(package.getIconUrl().find("oscwii") != std::string::npos ? "./.get-vwii/packages/" : list->get->mPkg_path) + "/" + package.getPackageName() + "/icon.png";
 
 		// check if the package is installed, and if the icon file exists using stat
 		struct stat buffer;
