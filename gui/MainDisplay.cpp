@@ -293,8 +293,8 @@ bool MainDisplay::process(InputEvents* event)
 		bool isOnline = true; // BlueStore only uses its own app list
 
 #if defined(__WIIU__) || defined(PC)
-		// also list the 4TU Homebrew App Store (added once, then saved to repos.json)
-		get->addAndRemoveReposByURL({ { "https://wiiu.cdn.fortheusers.org", "get" } }, {});
+		// make sure both BlueStore and the 4TU list are in repos.json, even an old one
+		get->addAndRemoveReposByURL({ { WIIU_REPO, "get" }, { "https://wiiu.cdn.fortheusers.org", "get" } }, {});
 #endif
 
 		// actually download the repos
