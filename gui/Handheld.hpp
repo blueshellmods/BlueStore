@@ -1,5 +1,5 @@
 #pragma once
-// a small handheld console that plays a silent looping video
+// the Wii U GamePad, which plays a silent looping video
 #include "Ui.hpp"
 #include <SDL2/SDL_image.h>
 
@@ -13,13 +13,59 @@
 
 namespace Ui
 {
+// artwork that fades out at its edges, with the page's dots laid back over it
+class Blend : public Element
+{
+public:
+	Blend(const std::string& path, int w, int h) : path(path) { width = w; height = h; }
+
+	void render(Element* parent) override
+	{
+		if (hidden) return;
+		recalcPosition(parent);
+		static std::map<std::string, SDL_Texture*> cache;
+		auto& art = cache[path + std::to_string(width) + "x" + std::to_string(height)];
+		if (!art) art = fade();
+		SDL_Rect to = { xAbs, yAbs, width, height };
+		if (art) SDL_RenderCopy(RootDisplay::renderer, art, nullptr, &to);
+		// same 20px grid as drawBackdrop, so the dots line up while scrolling
+		for (int y = std::max(0, yAbs / 20 * 20 + 9); y < std::min(SCREEN_HEIGHT, yAbs + height); y += 20)
+			for (int x = xAbs / 20 * 20 + 9; x < xAbs + width; x += 20)
+				fill(x, y, 2, 2, 0xa0b4bc, 1, 60);
+	}
+
+private:
+	std::string path;
+
+	SDL_Texture* fade()
+	{
+		SDL_Surface* file = IMG_Load(path.c_str());
+		if (!file) return nullptr;
+		SDL_Surface* from = SDL_ConvertSurfaceFormat(file, SDL_PIXELFORMAT_ARGB8888, 0);
+		SDL_FreeSurface(file);
+		if (!from) return nullptr;
+		std::vector<Uint32> pixels(width * height);
+		for (int y = 0; y < height; y++)
+			for (int x = 0; x < width; x++)
+			{
+				auto row = (Uint32*)((Uint8*)from->pixels + (y * from->h / height) * from->pitch);
+				float fx = std::min(1.0f, std::min(x, width - x) / (width * 0.25f));
+				float fy = std::min(1.0f, std::min(y, height - y) / (height * 0.35f));
+				Uint32 alpha = (Uint32)(150 * fx * fy);
+				pixels[y * width + x] = (alpha << 24) | (row[x * from->w / width] & 0xffffff);
+			}
+		SDL_FreeSurface(from);
+		return makeTexture(width, height, pixels);
+	}
+};
+
 class Handheld : public Element
 {
 public:
 	std::string clip; // .mpg file (MPEG-1 video)
 	std::string still; // shown when there is no video
 
-	Handheld() { width = 660; height = 330; }
+	Handheld() { width = 600; height = 318; }
 
 	void render(Element* parent) override
 	{
@@ -27,24 +73,11 @@ public:
 		recalcPosition(parent);
 		int cx = xAbs, cy = yAbs;
 
-		// body and screen border
-		fill(cx, cy, width, height, 0x3a3d46, 60);
-		fill(cx + 3, cy + 3, width - 6, height - 6, 0x202228, 57);
-		fill(cx + 90, cy + 24, 480, 282, 0x000000, 12);
-		// sticks
-		for (int sx : { 22, 590 })
-		{
-			fill(cx + sx, cy + 60, 48, 48, 0x4a4e59, 24);
-			fill(cx + sx + 8, cy + 68, 32, 32, 0x2b2e36, 16);
-		}
-		// direction pad and four buttons
-		fill(cx + 36, cy + 150, 20, 60, 0x4a4e59, 4);
-		fill(cx + 16, cy + 170, 60, 20, 0x4a4e59, 4);
-		const int dots[4][2] = { { 604, 146 }, { 604, 190 }, { 582, 168 }, { 626, 168 } };
-		for (auto& d : dots)
-			fill(cx + d[0], cy + d[1], 20, 20, 0x4a4e59, 10);
+		static SDL_Texture* pad = IMG_LoadTexture(RootDisplay::renderer, RAMFS "res/gamepad.png");
+		SDL_Rect body = { cx, cy, width, height };
+		if (pad) SDL_RenderCopy(RootDisplay::renderer, pad, nullptr, &body);
 
-		SDL_Rect to = { cx + 98, cy + 34, 464, 261 };
+		SDL_Rect to = { cx + 137, cy + 69, 334, 186 };
 		if (SDL_Texture* picture = videoFrame(clip))
 			SDL_RenderCopy(RootDisplay::renderer, picture, nullptr, &to);
 		else if (!still.empty())

@@ -390,14 +390,9 @@ void AppList::buildHome(std::vector<Package>& packages)
 		// optional artwork in resin/res/hero, named after the package
 		std::string art = std::string(RAMFS "res/hero/") + shown->getPackageName();
 		std::string backdrop = art + ".png";
-		bool hasBackdrop = std::ifstream(backdrop).good();
-		if (hasBackdrop)
-		{
-			auto image = hero->createNode<ImageElement>(backdrop.c_str());
-			image->resize(w - 20, heroHeight - 20);
-			image->position(10, 10);
-			Ui::box(hero, 10, 10, w - 20, heroHeight - 20, 0x000000, 1)->backgroundOpacity = 0xb4;
-		}
+		hero->backgroundOpacity = 0; // no card: the artwork sits in the page
+		if (std::ifstream(backdrop).good())
+			hero->createNode<Ui::Blend>(backdrop, w, heroHeight);
 
 		// logo, description and buttons on the left
 		std::string logo = art + "_logo.png";
@@ -413,13 +408,13 @@ void AppList::buildHome(std::vector<Package>& packages)
 
 		// the console on the right
 		auto console = hero->createNode<Ui::Handheld>();
-		console->position(520, (heroHeight - 330) / 2);
+		console->position(w - console->width - 8, (heroHeight - console->height) / 2);
 		console->clip = art + ".mpg";
 		std::string screen = art + "_screen.png";
 		if (std::ifstream(screen).good())
 			console->still = screen;
 		else
-			appArt(console, *shown, 98, 34, 464, 261);
+			appArt(console, *shown, 137, 69, 334, 186);
 
 		auto card = createNode<AppCard>(*shown, this, w, false);
 		card->tag = TAG_APP_CARD;
