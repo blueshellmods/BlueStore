@@ -44,6 +44,7 @@ void AppList::rebuildUI()
 void AppList::openTab(int tab)
 {
 	sidebar->curCategory = tab;
+	platform = 1;
 	y = 0;
 	highlighted = touchMode ? -1 : 0;
 	keyboard->hide();
@@ -162,6 +163,15 @@ bool AppList::process(InputEvents* event)
 	return ret;
 }
 
+void AppList::scrollBy(int amount)
+{
+	int view = (sidebar->curCategory == TAB_HOME && Ui::stackedHome()) ? SCREEN_HEIGHT * 2 : SCREEN_HEIGHT;
+	int lowest = std::min(0, view - contentBottom);
+	y = std::max(lowest, std::min(0, y + amount));
+	touchMode = true; // hide the selection while free scrolling
+	highlighted = -1;
+}
+
 void AppList::render(Element* parent)
 {
 	if (this->parent == NULL)
@@ -172,8 +182,7 @@ void AppList::render(Element* parent)
 	if (!touchMode && keyboard->hidden && highlighted >= 0 && highlighted < (int)focusable.size())
 	{
 		auto item = focusable[highlighted];
-		for (int i = 3; i <= 5; i++)
-			CST_roundedRectangleRGBA(getRenderer(), item->xAbs - i, item->yAbs - i, item->xAbs + item->width + i, item->yAbs + item->height + i, item->cornerRadius + i, 0xff, 0xff, 0xff, 0xff);
+		Ui::ring(item->xAbs, item->yAbs, item->width, item->height, item->cornerRadius);
 	}
 }
 
@@ -354,8 +363,8 @@ void AppList::buildHome(std::vector<Package>& packages)
 	};
 	auto browse = [this](const std::string& category, int console) {
 		browseCategory = category;
-		platform = console;
 		openTab(TAB_BROWSE);
+		platform = console;
 	};
 	auto row = [this, &packages](const std::string& category, int ry) {
 		int count = 0;
@@ -364,27 +373,27 @@ void AppList::buildHome(std::vector<Package>& packages)
 				addCard(package, 32 + count++ * 308, ry, 292, true);
 	};
 
-	section("Emulators to try", top, [browse]() { browse("emu", 0); });
+	section("Emulators to try", top, [browse]() { browse("emu", 1); });
 	row("emu", top + 68);
 
 	int categories = top + 68 + 250;
-	section("Browse by category", categories, [browse]() { browse("_all", 0); });
+	section("Browse by category", categories, [browse]() { browse("_all", 1); });
 	const char* names[] = { "Games", "Emulators", "Tools", "vWii" };
 	const char* values[] = { "game", "emu", "tool", "_all" };
 	const int colors[] = { 0x1d4ed8, 0x0c3a85, 0x172554, 0x243f8f };
 	for (int i = 0; i < 4; i++)
 	{
-		auto tile = Ui::box(this, 32 + i * 308, categories + 68, 292, 96, colors[i], 20);
+		auto tile = Ui::box<Ui::Tap>(this, 32 + i * 308, categories + 68, 292, 96, colors[i], 20);
 		tile->tag = TAG_APP_CARD;
 		Ui::label(tile, names[i], 22, &Ui::white, 22, 20);
 		tile->touchable = true;
 		std::string value = values[i];
-		tile->action = [browse, value, i]() { browse(value, i == 3 ? 2 : 0); };
+		tile->action = [browse, value, i]() { browse(value, i == 3 ? 2 : 1); };
 		focusable.push_back(tile);
 	}
 
 	int tools = categories + 68 + 122;
-	section("Handy tools", tools, [browse]() { browse("tool", 0); });
+	section("Handy tools", tools, [browse]() { browse("tool", 1); });
 	row("tool", tools + 68);
 	contentBottom = tools + 68 + 250;
 }
@@ -556,16 +565,21 @@ void AppList::update()
 		}
 		else
 		{
-			auto field = Ui::box(this, 32, 152, SCREEN_WIDTH - 64, 56, Ui::CARD, 28);
+			auto field = Ui::box<Ui::Tap>(this, 32, 152, SCREEN_WIDTH - 64, 56, Ui::CARD, 28);
 			field->tag = TAG_APP_CARD;
 			field->touchable = true;
 			field->action = std::bind(&AppList::toggleKeyboard, this);
 			focusable.insert(focusable.begin(), field);
 			bool empty = sidebar->searchQuery.empty();
 			Ui::label(field, empty ? "Tap or press A to type" : sidebar->searchQuery, 20, empty ? &Ui::muted : &Ui::white, 24, 15);
+			if (!keyboardProblem.empty())
+				Ui::label(this, keyboardProblem, 15, &Ui::muted, 340, 236)->tag = TAG_APP_CARD;
 			buildGrid(packages, 290);
 		}
 	}
+
+	if (!keyboard->hidden)
+		keyboard->moveToFront();
 }
 
 void AppList::reorient()
@@ -634,13 +648,25 @@ void AppList::toggleKeyboard()
 	y = 0;
 	needsUpdate = true;
 	wiiuTyping = SDL_GetTicks();
+	wiiuSeen = false;
+	SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
+	auto window = RootDisplay::mainDisplay->window;
+	SDL_RaiseWindow(window);
+	SDL_SetWindowInputFocus(window);
+	SDL_StopTextInput();
 	SDL_StartTextInput();
 #else
-	keyboard->position(240, 417);
-	keyboard->hidden = !keyboard->hidden;
-	if (!keyboard->hidden) keyboard->moveToFront();
+	keyboard->hidden ? showBackupKeyboard() : keyboard->hide();
 	needsRedraw = true;
 #endif
+}
+
+void AppList::showBackupKeyboard()
+{
+	y = 0;
+	keyboard->position(240, 417);
+	keyboard->unhide();
+	keyboard->moveToFront();
 }
 
 void AppList::launchSettings()

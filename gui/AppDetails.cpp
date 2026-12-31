@@ -45,8 +45,10 @@ void AppDetails::rebuildUI()
 	start = nullptr;
 	errorText = nullptr;
 
-	auto back = Ui::pill(this, "‹ Back", 32, 96, 96, 48, Ui::CHIP, std::bind(&AppDetails::back, this));
-	(void)back;
+	Ui::pill(this, "‹ Back  (B)", 32, 96, 128, 48, Ui::CHIP, std::bind(&AppDetails::back, this));
+	auto backKey = createNode<Button>(" ", B_BUTTON, true, 10);
+	backKey->action = std::bind(&AppDetails::back, this);
+	backKey->position(-500, -500);
 
 	auto art = Ui::box(this, 32, 160, 262, 202, Ui::NAVY, 18);
 	appArt(art, *package, 8, 8, 246, 186);

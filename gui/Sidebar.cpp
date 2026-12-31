@@ -8,8 +8,10 @@ static const char* TAB_NAMES[TOTAL_CATS] = { "Home", "Browse", "Search", "Librar
 Sidebar::Sidebar()
 	: ListElement()
 {
-	logo = createNode<ImageElement>(LOGO_PATH);
-	logo->resize(60, 60);
+	logo = createNode<ImageElement>(RAMFS "res/logo.png");
+	int w = 0, h = 0;
+	logo->getTextureSize(&w, &h);
+	logo->resize(h > 0 ? w * 60 / h : 60, 60); // keeps the logo's shape
 	logo->position(32, 8);
 	for (int i = 0; i < TOTAL_CATS; i++)
 		names[i] = createNode<TextElement>(TAB_NAMES[i], 18, &Ui::muted);
@@ -62,8 +64,7 @@ void Sidebar::render(Element* parent)
 		bool active = i == curCategory;
 		if (active)
 		{
-			Ui::fill(TAB_X(i) + 6, 17, 110, 47, 0x4f8cff, 18);
-			Ui::fill(TAB_X(i) + 6, 14, 110, 46, Ui::CHIP, 18);
+			Ui::glossy(TAB_X(i) + 6, 14, 110, 46, 23, true);
 		}
 		names[i]->setColor(active ? Ui::white : Ui::muted);
 		names[i]->update();

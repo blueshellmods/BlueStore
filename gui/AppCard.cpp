@@ -86,6 +86,8 @@ void AppCard::render(Element* parent)
 	elasticCounter = NO_HIGHLIGHT;
 	Element::render(parent);
 	elasticCounter = counter;
+	if (counter > NO_HIGHLIGHT)
+		Ui::ring(xAbs, yAbs, width, height, cornerRadius);
 }
 
 void AppCard::displaySubscreen()

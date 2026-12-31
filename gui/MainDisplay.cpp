@@ -318,8 +318,22 @@ bool MainDisplay::process(InputEvents* event)
 			appList->sidebar->searchQuery = event->event.text.text;
 			appList->update();
 		}
-		if (typed || (SDL_GetTicks() - appList->wiiuTyping > 1000 && !SDL_IsScreenKeyboardShown(window)))
+		bool shown = SDL_IsScreenKeyboardShown(window);
+		appList->wiiuSeen = appList->wiiuSeen || shown;
+		if (typed || (SDL_GetTicks() - appList->wiiuTyping > 1500 && !shown))
 		{
+			// never appeared: fall back to the store's own keyboard
+			if (!typed && !appList->wiiuSeen)
+			{
+				SDL_version v;
+				SDL_GetVersion(&v);
+				appList->keyboardProblem = "Wii U keyboard failed: SDL " + std::to_string(v.major) + "." + std::to_string(v.minor) + "." + std::to_string(v.patch)
+					+ ", support " + std::to_string(SDL_HasScreenKeyboardSupport())
+					+ ", focus " + std::to_string((SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0) + " " + SDL_GetError();
+				appList->needsUpdate = true;
+				appList->update();
+				appList->showBackupKeyboard();
+			}
 			SDL_StopTextInput();
 			appList->wiiuTyping = 0;
 		}
@@ -458,6 +472,34 @@ bool MainDisplay::process(InputEvents* event)
 #endif
 
 	bool changed = RootDisplay::process(event);
+
+	// right stick scrolls whatever page is open
+	static Uint32 lastScroll = 0;
+	if (event->noop && !showingSplash && !spinner && SDL_GetTicks() - lastScroll >= 16)
+	{
+		lastScroll = SDL_GetTicks();
+		int tilt = 0;
+		for (int i = 0; i < SDL_NumJoysticks(); i++)
+		{
+			auto pad = SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+			int value = pad ? SDL_JoystickGetAxis(pad, 3) : 0;
+			if (std::abs(value) > std::abs(tilt)) tilt = value;
+		}
+		if (std::abs(tilt) > 8000)
+		{
+			int amount = -tilt * 24 / 32767;
+			if (!hasScreens())
+			{
+				appList->scrollBy(amount);
+				changed = true;
+			}
+			else if (auto page = dynamic_cast<ListElement*>(RootDisplay::topScreen()))
+			{
+				page->y = std::min(0, page->y + amount);
+				changed = true;
+			}
+		}
+	}
 
 	// redraw now and then so late images and the clock show up
 	static int lastBubbleFrame = 0;

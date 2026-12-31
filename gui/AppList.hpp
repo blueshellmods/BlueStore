@@ -31,9 +31,13 @@ class AppList : public ListElement
 public:
 	// when the system keyboard was opened, 0 while it is closed
 	unsigned int wiiuTyping = 0;
+	bool wiiuSeen = false; // whether the system keyboard actually appeared
+	void showBackupKeyboard();
+	std::string keyboardProblem; // shown on Search when the system keyboard fails
+	void scrollBy(int amount);
 
 	// 0 = All, 1 = Wii U, 2 = vWii
-	int platform = 0;
+	int platform = 1;
 
 	AppList(Get* get, Sidebar* sidebar);
 
