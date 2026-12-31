@@ -32,9 +32,50 @@ inline CST_Color ink = { 0x12, 0x14, 0x1a, 0xff };
 
 enum : int { BG = 0x101115, HEADER = 0x17181d, CARD = 0x1c1d22, CHIP = 0x2a2d37, BLUE = 0x2563eb, NAVY = 0x0c295c, WHITE = 0xffffff };
 
+// rounded rectangles come from one small cached corner picture per radius.
+// SDL2_gfx draws them line by line every frame, which is far slower.
 inline void fill(int x, int y, int w, int h, int c, int radius = 1, int alpha = 0xff)
 {
-	CST_roundedBoxRGBA(RootDisplay::renderer, x, y, x + w, y + h, radius, (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff, alpha);
+	auto renderer = RootDisplay::renderer;
+	Uint8 red = c >> 16, green = c >> 8, blue = c;
+	radius = std::min(radius, std::min(w, h) / 2);
+	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(renderer, red, green, blue, alpha);
+	if (radius <= 1)
+	{
+		SDL_Rect all = { x, y, w, h };
+		SDL_RenderFillRect(renderer, &all);
+		return;
+	}
+	static std::map<int, SDL_Texture*> cache;
+	auto& texture = cache[radius];
+	int size = radius * 2;
+	if (!texture)
+	{
+		std::vector<Uint32> pixels(size * size);
+		for (int py = 0; py < size; py++)
+			for (int px = 0; px < size; px++)
+			{
+				float dx = px + 0.5f - radius, dy = py + 0.5f - radius;
+				float cover = std::max(0.0f, std::min(1.0f, radius + 0.5f - std::sqrt(dx * dx + dy * dy)));
+				pixels[py * size + px] = ((Uint32)(cover * 255) << 24) | 0xffffff;
+			}
+		texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
+		SDL_UpdateTexture(texture, nullptr, pixels.data(), size * 4);
+		SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+	}
+	SDL_SetTextureColorMod(texture, red, green, blue);
+	SDL_SetTextureAlphaMod(texture, alpha);
+	for (int i = 0; i < 4; i++)
+	{
+		bool right = i & 1, bottom = i & 2;
+		SDL_Rect from = { right ? radius : 0, bottom ? radius : 0, radius, radius };
+		SDL_Rect to = { right ? x + w - radius : x, bottom ? y + h - radius : y, radius, radius };
+		SDL_RenderCopy(renderer, texture, &from, &to);
+	}
+	SDL_Rect body[] = { { x + radius, y, w - size, h }, { x, y + radius, radius, h - size }, { x + w - radius, y + radius, radius, h - size } };
+	for (auto& part : body)
+		if (part.w > 0 && part.h > 0) SDL_RenderFillRect(renderer, &part);
 }
 
 inline CST_Color rgbOf(int c, int alpha = 0xff)
@@ -46,36 +87,30 @@ inline CST_Color rgbOf(int c, int alpha = 0xff)
 inline void drawBackdrop(int alpha = 0xff, int top = 0)
 {
 	auto renderer = RootDisplay::renderer;
-	static SDL_Texture* gradient = nullptr;
-	if (!gradient)
+	// gradient and dots are painted into one picture once, then copied each frame
+	static SDL_Texture* backdrop = nullptr;
+	static int bw = 0, bh = 0;
+	if (!backdrop || bw != SCREEN_WIDTH || bh != SCREEN_HEIGHT)
 	{
-		// very dark grey at the top left fading into dark blue
-		Uint32 pixels[36][64];
-		for (int y = 0; y < 36; y++)
-			for (int x = 0; x < 64; x++)
+		if (backdrop) SDL_DestroyTexture(backdrop);
+		bw = SCREEN_WIDTH;
+		bh = SCREEN_HEIGHT;
+		std::vector<Uint32> pixels(bw * bh);
+		for (int y = 0; y < bh; y++)
+			for (int x = 0; x < bw; x++)
 			{
-				int mix = (x * 4 + y * 7) / 2;
-				pixels[y][x] = 0xff000000u | ((0x15 - 0x0a * mix / 256) << 16) | ((0x16 - 0x04 * mix / 256) << 8) | (0x1a + 0x20 * mix / 256);
+				int mix = (x * 64 / bw * 4 + y * 36 / bh * 7) / 2;
+				bool dot = x >= 8 && y >= 8 && (x - 8) % 20 < 3 && (y - 8) % 20 < 3;
+				pixels[y * bw + x] = dot ? 0xff3a4870u
+					: 0xff000000u | ((0x15 - 0x0a * mix / 256) << 16) | ((0x16 - 0x04 * mix / 256) << 8) | (0x1a + 0x20 * mix / 256);
 			}
-		gradient = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 36);
-		SDL_UpdateTexture(gradient, nullptr, pixels, sizeof(pixels[0]));
-		SDL_SetTextureBlendMode(gradient, SDL_BLENDMODE_BLEND);
+		backdrop = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, bw, bh);
+		SDL_UpdateTexture(backdrop, nullptr, pixels.data(), bw * 4);
+		SDL_SetTextureBlendMode(backdrop, SDL_BLENDMODE_BLEND);
 	}
-	SDL_SetTextureAlphaMod(gradient, alpha);
-	SDL_Rect all = { 0, top, SCREEN_WIDTH, SCREEN_HEIGHT - top };
-	SDL_RenderCopy(renderer, gradient, nullptr, &all);
-
-	static std::vector<SDL_Rect> dots;
-	if (dots.empty())
-		for (int y = 8; y < 1080; y += 20)
-			for (int x = 8; x < 1920; x += 20)
-				dots.push_back({ x, y, 3, 3 });
-	std::vector<SDL_Rect> shown;
-	for (auto& d : dots)
-		if (d.y >= top && d.y < SCREEN_HEIGHT && d.x < SCREEN_WIDTH) shown.push_back(d);
-	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(renderer, 0x3a, 0x48, 0x70, alpha);
-	SDL_RenderFillRects(renderer, shown.data(), (int)shown.size());
+	SDL_SetTextureAlphaMod(backdrop, alpha);
+	SDL_Rect part = { 0, top, bw, bh - top };
+	SDL_RenderCopy(renderer, backdrop, &part, &part);
 }
 
 // distance from a point to the edge of a rounded rectangle, negative inside
@@ -186,11 +221,15 @@ inline float frameTime(Uint32& last)
 	return dt;
 }
 
+inline int sfxState = -1;
+
 // sound effects live in resin/res/sfx_*.wav
 inline void sfx(const std::string& name)
 {
 #if defined(MUSIC)
-	if (std::filesystem::exists(SFX_OFF_PATH)) return;
+	// read the setting once, the SD card is too slow to check on every cursor move
+	if (sfxState < 0) sfxState = std::filesystem::exists(SFX_OFF_PATH) ? 0 : 1;
+	if (!sfxState) return;
 	static std::map<std::string, Mix_Chunk*> cache;
 	auto found = cache.find(name);
 	if (found == cache.end())
@@ -201,8 +240,26 @@ inline void sfx(const std::string& name)
 #endif
 }
 
+// an element with a fast rounded background
+class Panel : public Element
+{
+public:
+	int panelColor = -1;
+
+	void render(Element* parent) override
+	{
+		if (hidden) return;
+		if (panelColor >= 0)
+		{
+			recalcPosition(parent);
+			fill(xAbs, yAbs, width, height, panelColor, cornerRadius, backgroundOpacity);
+		}
+		Element::render(parent);
+	}
+};
+
 // something tappable that grows when selected
-class Tap : public Element
+class Tap : public Panel
 {
 public:
 	bool pill = false;
@@ -222,7 +279,7 @@ public:
 		if (pill) glossy(xAbs, yAbs, width, height, cornerRadius, primary);
 		int counter = elasticCounter;
 		elasticCounter = NO_HIGHLIGHT;
-		Element::render(parent);
+		Panel::render(parent);
 		elasticCounter = counter;
 
 		for (auto& child : elements) { child->x -= g; child->y -= g; }
@@ -230,15 +287,14 @@ public:
 	}
 };
 
-template <typename T = Element>
+template <typename T = Panel>
 inline T* box(Element* parent, int x, int y, int w, int h, int color, int radius)
 {
 	auto e = parent->createNode<T>();
 	e->position(x, y);
 	e->width = w;
 	e->height = h;
-	e->hasBackground = true;
-	e->backgroundColor = fromRGB((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+	e->panelColor = color;
 	e->backgroundOpacity = 0xff;
 	e->cornerRadius = radius;
 	return e;
@@ -270,7 +326,7 @@ inline Element* pill(Element* parent, const std::string& text, int x, int y, int
 	auto e = box<Tap>(parent, x, y, w, h, color, h / 2);
 	e->pill = true;
 	e->primary = color == BLUE;
-	e->hasBackground = false;
+	e->panelColor = -1;
 	auto t = label(e, text, 17, textColor, 0, 0);
 	t->position((w - t->width) / 2, (h - t->height) / 2);
 	e->touchable = true;

@@ -2,6 +2,7 @@
 #define APP_CARD_H
 
 #include <memory>
+#include "Ui.hpp"
 #include "../libs/get/src/Package.hpp"
 
 #include "../libs/chesto/src/RootDisplay.hpp"
@@ -11,7 +12,7 @@ using namespace Chesto;
 
 class AppList;
 
-class AppCard : public Element
+class AppCard : public Ui::Panel
 {
 public:
 	// home cards have a Get button, the others show name and platform

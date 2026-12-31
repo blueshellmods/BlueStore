@@ -528,6 +528,7 @@ void AppList::buildSettings()
 			std::filesystem::remove(SFX_OFF_PATH);
 		else
 			std::ofstream(SFX_OFF_PATH).flush();
+		Ui::sfxState = -1;
 		needsUpdate = true;
 	});
 	setting("Music", "Background music in the store", Mix_PausedMusic() ? "Off" : "On", [this]() {

@@ -34,8 +34,7 @@ AppCard::AppCard(Package& package, AppList* list, int w, bool getButton)
 {
 	width = w;
 	height = getButton ? 225 : 228;
-	hasBackground = true;
-	backgroundColor = fromRGB(0x1c, 0x1d, 0x22);
+	panelColor = Ui::CARD;
 	backgroundOpacity = 0xff;
 	cornerRadius = 20;
 	touchable = true;
@@ -96,7 +95,7 @@ void AppCard::render(Element* parent)
 	// the list draws its own focus ring
 	int counter = elasticCounter;
 	elasticCounter = NO_HIGHLIGHT;
-	Element::render(parent);
+	Ui::Panel::render(parent);
 	elasticCounter = counter;
 
 	if (button) button->x -= g * 2;
