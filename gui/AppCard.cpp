@@ -41,7 +41,7 @@ AppCard::AppCard(Package& package, AppList* list, int w, bool getButton)
 	touchable = true;
 	action = std::bind(&AppCard::displaySubscreen, this);
 
-	appArt(this, package, 12, 12, w - 24, getButton ? 148 : 140);
+	art = appArt(this, package, 12, 12, w - 24, getButton ? 148 : 140);
 
 	int textWidth = getButton ? w - 100 : w - 28;
 	int textY = getButton ? 170 : 162;
@@ -79,19 +79,36 @@ void AppCard::render(Element* parent)
 	// don't spend time drawing cards that are off the screen
 	recalcPosition(parent);
 	if (yAbs > SCREEN_HEIGHT || yAbs + height < 0)
+	{
+		if (button) button->recalcPosition(this); // the cursor still needs to know where it is
 		return;
+	}
+
+	Ui::ease(zoom, (Ui::focused == this || elasticCounter > NO_HIGHLIGHT) ? 8.0f : 0.0f, Ui::frameTime(last));
+	int g = (int)zoom;
+	int artW = art->width, artH = art->height;
+	x -= g; y -= g; width += g * 2; height += g * 2;
+	art->resize(artW + g * 2, artH + g);
+	for (auto& child : elements)
+		if (child.get() != art) child->y += g;
+	if (button) button->x += g * 2;
 
 	// the list draws its own focus ring
 	int counter = elasticCounter;
 	elasticCounter = NO_HIGHLIGHT;
 	Element::render(parent);
 	elasticCounter = counter;
-	if (counter > NO_HIGHLIGHT)
-		Ui::ring(xAbs, yAbs, width, height, cornerRadius);
+
+	if (button) button->x -= g * 2;
+	for (auto& child : elements)
+		if (child.get() != art) child->y -= g;
+	art->resize(artW, artH);
+	x += g; y += g; width -= g * 2; height -= g * 2;
 }
 
 void AppCard::displaySubscreen()
 {
+	Ui::sfx("select");
 	if (list)
 		RootDisplay::pushScreen(std::make_unique<AppDetails>(*package, list, this));
 }

@@ -97,5 +97,10 @@ private:
 	std::vector<Element*> focusable;
 	int contentBottom = 0;
 
+	float cursorX = 0, cursorY = 0, cursorW = 0, cursorH = 0, scrollPos = 0;
+	int scrollTarget = 0;
+	bool gliding = false, cursorShown = false;
+	Uint32 lastFrame = 0, fadeStart = 0;
+
 	static std::string sortingDescriptions[TOTAL_SORTS];
 };

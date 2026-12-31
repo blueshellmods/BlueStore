@@ -44,6 +44,7 @@ void AppDetails::rebuildUI()
 	removeAll();
 	start = nullptr;
 	errorText = nullptr;
+	fadeStart = SDL_GetTicks();
 
 	Ui::pill(this, "‹ Back  (B)", 32, 96, 128, 48, Ui::CHIP, std::bind(&AppDetails::back, this));
 	auto backKey = createNode<Button>(" ", B_BUTTON, true, 10);
@@ -271,6 +272,7 @@ void AppDetails::startInstallOrRemove(bool resume)
 		return;
 	}
 
+	Ui::sfx("done");
 	auto* appListPtr = this->appList;
 	
 	// pop two screens to dismiss progress + appdetails
@@ -326,6 +328,7 @@ void AppDetails::launch()
 
 	if (!successLaunch)
 	{
+		Ui::sfx("error");
 		// printf("Failed to launch.");
 		auto errText = std::make_unique<TextElement>(i18n("errors.applaunch"), 24, &red, false, 300);
 	errorText = errText.get();
@@ -346,6 +349,7 @@ void AppDetails::back()
 {
 	if (this->operating) return;
 
+	Ui::sfx("back");
 	RootDisplay::popScreen();
 }
 
@@ -490,6 +494,9 @@ void AppDetails::render(Element* parent)
 
 	Ui::drawBackdrop();
 	super::render(parent);
+	Uint32 age = SDL_GetTicks() - fadeStart;
+	if (age < 220)
+		Ui::drawBackdrop(255 - (int)(age * 255 / 220), 76);
 	appList->sidebar->render(this);
 }
 

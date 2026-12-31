@@ -48,10 +48,10 @@ bool Sidebar::process(InputEvents* event)
 		return false;
 
 	appList->openTab(next);
+	Ui::sfx("tab");
 	// tapping Search goes straight to the keyboard
 	if (tapped && next == TAB_SEARCH)
 		appList->toggleKeyboard();
-	((MainDisplay*)RootDisplay::mainDisplay)->playSFX();
 	return true;
 }
 
@@ -59,13 +59,13 @@ void Sidebar::render(Element* parent)
 {
 	Ui::fill(0, 0, SCREEN_WIDTH, 76, Ui::HEADER);
 
+	if (tabX == 0) tabX = TAB_X(curCategory);
+	Ui::ease(tabX, TAB_X(curCategory), Ui::frameTime(lastFrame));
+	Ui::glossy((int)tabX + 6, 14, 110, 46, 23, true);
+
 	for (int i = 0; i < TOTAL_CATS; i++)
 	{
 		bool active = i == curCategory;
-		if (active)
-		{
-			Ui::glossy(TAB_X(i) + 6, 14, 110, 46, 23, true);
-		}
 		names[i]->setColor(active ? Ui::white : Ui::muted);
 		names[i]->update();
 		names[i]->position(TAB_X(i) + 61 - names[i]->width / 2, 37 - names[i]->height / 2);

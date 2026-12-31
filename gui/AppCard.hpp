@@ -25,6 +25,9 @@ public:
 	std::shared_ptr<Package> package;
 	AppList* list;
 	Element* button = nullptr;
+	NetImageElement* art = nullptr;
+	float zoom = 0;
+	Uint32 last = 0;
 };
 
 NetImageElement* appArt(Element* parent, const Package& package, int x, int y, int w, int h);

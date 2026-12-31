@@ -49,5 +49,7 @@ private:
 	ImageElement* logo;
 	TextElement* clock;
 	std::string clockText;
+	float tabX = 0;
+	Uint32 lastFrame = 0;
 };
 

@@ -45,6 +45,8 @@ void AppList::openTab(int tab)
 {
 	sidebar->curCategory = tab;
 	platform = 1;
+	fadeStart = SDL_GetTicks();
+	gliding = false;
 	y = 0;
 	highlighted = touchMode ? -1 : 0;
 	keyboard->hide();
@@ -104,6 +106,7 @@ bool AppList::process(InputEvents* event)
 
 	if (event->isTouchDown())
 	{
+		gliding = false;
 		touchMode = true;
 		highlighted = -1;
 		// tapping the search field brings the keyboard back
@@ -136,8 +139,12 @@ bool AppList::process(InputEvents* event)
 			auto item = focusable[highlighted];
 			int view = (tab == TAB_HOME && Ui::stackedHome()) ? SCREEN_HEIGHT * 2 : SCREEN_HEIGHT;
 			int top = item->yAbs - this->y;
-			if (top + item->height + this->y > view - 20) this->y = view - 20 - top - item->height;
-			if (top + this->y < 140) this->y = std::min(0, 140 - top);
+			int target = gliding ? scrollTarget : this->y;
+			if (top + item->height + target > view - 30) target = view - 30 - top - item->height;
+			if (top + target < 140) target = std::min(0, 140 - top);
+			if (!gliding) scrollPos = this->y;
+			scrollTarget = target;
+			gliding = true;
 			((MainDisplay*)RootDisplay::mainDisplay)->playSFX();
 			ret = true;
 		}
@@ -168,6 +175,7 @@ void AppList::scrollBy(int amount)
 	int view = (sidebar->curCategory == TAB_HOME && Ui::stackedHome()) ? SCREEN_HEIGHT * 2 : SCREEN_HEIGHT;
 	int lowest = std::min(0, view - contentBottom);
 	y = std::max(lowest, std::min(0, y + amount));
+	gliding = false;
 	touchMode = true; // hide the selection while free scrolling
 	highlighted = -1;
 }
@@ -177,55 +185,42 @@ void AppList::render(Element* parent)
 	if (this->parent == NULL)
 		this->parent = parent;
 
+	float dt = Ui::frameTime(lastFrame);
+	if (gliding)
+	{
+		Ui::ease(scrollPos, scrollTarget, dt);
+		this->y = (int)scrollPos;
+		gliding = scrollPos != scrollTarget;
+	}
+
+	bool selecting = !touchMode && keyboard->hidden && highlighted >= 0 && highlighted < (int)focusable.size();
+	Ui::focused = selecting ? focusable[highlighted] : nullptr;
+
 	super::render(parent);
 
-	if (!touchMode && keyboard->hidden && highlighted >= 0 && highlighted < (int)focusable.size())
+	if (selecting)
 	{
+		// the cursor glides from one item to the next, in page coordinates so scrolling carries it
 		auto item = focusable[highlighted];
-		Ui::ring(item->xAbs, item->yAbs, item->width, item->height, item->cornerRadius);
+		int grow = dynamic_cast<AppCard*>(item) ? 8 : 5;
+		// cards keep their enlarged screen position after drawing, pills have to be grown here
+		bool card = dynamic_cast<AppCard*>(item);
+		bool drawnBig = card || dynamic_cast<Ui::Tap*>(item);
+		float tx = item->xAbs - (drawnBig ? 0 : grow), ty = item->yAbs - this->y - (drawnBig ? 0 : grow);
+		float tw = item->width + grow * 2, th = item->height + grow * 2;
+		if (!cursorShown) { cursorX = tx; cursorY = ty; cursorW = tw; cursorH = th; }
+		Ui::ease(cursorX, tx, dt);
+		Ui::ease(cursorY, ty, dt);
+		Ui::ease(cursorW, tw, dt);
+		Ui::ease(cursorH, th, dt);
+		Ui::ring((int)cursorX, (int)cursorY + this->y, (int)cursorW, (int)cursorH, item->cornerRadius + grow);
 	}
-}
+	cursorShown = selecting;
 
-bool AppList::sortCompare(const Package& left, const Package& right)
-{
-	// handle the supported sorting modes
-	switch (sortMode)
-	{
-	case ALPHABETICAL:
-		return left.getTitle().compare(right.getTitle()) < 0;
-	case POPULARITY:
-		return left.getDownloadCount() > right.getDownloadCount();
-	case SIZE:
-		return left.getDownloadSize() > right.getDownloadSize();
-	case RECENT:
-		break;
-	default:
-		break;
-	}
-
-	// RECENT sort order is the default view, so it puts updates and installed apps first
-	auto statusPriority = [](int status) -> int
-	{
-		switch (status)
-		{
-		case UPDATE:
-			return 0;
-		case INSTALLED:
-			return 1;
-		case LOCAL:
-			return 2;
-		case GET:
-			return 3;
-		}
-		return 4;
-	};
-	int priorityLeft = statusPriority(left.getStatus());
-	int priorityRight = statusPriority(right.getStatus());
-
-	if (priorityLeft == priorityRight)
-		return left.getUpdatedAtTimestamp() > right.getUpdatedAtTimestamp();
-
-	return priorityLeft < priorityRight;
+	// new pages fade in
+	Uint32 age = SDL_GetTicks() - fadeStart;
+	if (age < 220)
+		Ui::drawBackdrop(255 - (int)(age * 255 / 220), 76);
 }
 
 void AppList::finishInitialLoad()
@@ -486,6 +481,13 @@ void AppList::buildSettings()
 		needsUpdate = true;
 	});
 #if defined(MUSIC)
+	setting("Sound effects", "Clicks and chimes", std::filesystem::exists(SFX_OFF_PATH) ? "Off" : "On", [this]() {
+		if (std::filesystem::exists(SFX_OFF_PATH))
+			std::filesystem::remove(SFX_OFF_PATH);
+		else
+			std::ofstream(SFX_OFF_PATH).flush();
+		needsUpdate = true;
+	});
 	setting("Music", "Background music in the store", Mix_PausedMusic() ? "Off" : "On", [this]() {
 		RootDisplay::deferAction([this]() { toggleAudio(); });
 	});

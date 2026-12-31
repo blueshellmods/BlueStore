@@ -50,6 +50,7 @@ public:
 	void back();
 	void launch();
 	void removePackage();
+	Uint32 fadeStart = 0;
 
 	void moreByAuthor();
 	void leaveFeedback();

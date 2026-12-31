@@ -8,14 +8,18 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <tuple>
 #include <string>
 #include <vector>
 
-#if defined(__WIIU__)
 #include <SDL2/SDL.h>
+#if defined(MUSIC)
+#include <SDL2/SDL_mixer.h>
 #endif
 
 #define STACKED_PATH "./.stacked_home"
+#define SFX_OFF_PATH "./.sfx_off"
 
 namespace Ui
 {
@@ -33,137 +37,196 @@ inline void fill(int x, int y, int w, int h, int c, int radius = 1, int alpha = 
 	CST_roundedBoxRGBA(RootDisplay::renderer, x, y, x + w, y + h, radius, (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff, alpha);
 }
 
-inline void drawBackdrop()
+inline CST_Color rgbOf(int c, int alpha = 0xff)
+{
+	return { (Uint8)(c >> 16), (Uint8)(c >> 8), (Uint8)c, (Uint8)alpha };
+}
+
+// alpha below 255 lays the background over the page, which is how pages fade in
+inline void drawBackdrop(int alpha = 0xff, int top = 0)
 {
 	auto renderer = RootDisplay::renderer;
-
-	// very dark grey at the top left fading into dark blue
-	for (int y = 0; y < SCREEN_HEIGHT; y += 16)
-		for (int x = 0; x < SCREEN_WIDTH; x += 16)
-		{
-			int mix = (x * 256 / SCREEN_WIDTH + y * 256 / SCREEN_HEIGHT) / 2;
-			SDL_Rect tile = { x, y, 16, 16 };
-			SDL_SetRenderDrawColor(renderer, 0x15 - 0x0a * mix / 256, 0x16 - 0x05 * mix / 256, 0x1a + 0x18 * mix / 256, 0xff);
-			SDL_RenderFillRect(renderer, &tile);
-		}
+	static SDL_Texture* gradient = nullptr;
+	if (!gradient)
+	{
+		// very dark grey at the top left fading into dark blue
+		Uint32 pixels[36][64];
+		for (int y = 0; y < 36; y++)
+			for (int x = 0; x < 64; x++)
+			{
+				int mix = (x * 4 + y * 7) / 2;
+				pixels[y][x] = 0xff000000u | ((0x15 - 0x0a * mix / 256) << 16) | ((0x16 - 0x04 * mix / 256) << 8) | (0x1a + 0x20 * mix / 256);
+			}
+		gradient = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 36);
+		SDL_UpdateTexture(gradient, nullptr, pixels, sizeof(pixels[0]));
+		SDL_SetTextureBlendMode(gradient, SDL_BLENDMODE_BLEND);
+	}
+	SDL_SetTextureAlphaMod(gradient, alpha);
+	SDL_Rect all = { 0, top, SCREEN_WIDTH, SCREEN_HEIGHT - top };
+	SDL_RenderCopy(renderer, gradient, nullptr, &all);
 
 	static std::vector<SDL_Rect> dots;
 	if (dots.empty())
-		for (int y = 8; y < 1080; y += 18)
-			for (int x = 8; x < 1920; x += 18)
-				dots.push_back({ x, y, 2, 2 });
-	SDL_SetRenderDrawColor(renderer, 0x2f, 0x39, 0x58, 0xff);
-	SDL_RenderFillRects(renderer, dots.data(), (int)dots.size());
+		for (int y = 8; y < 1080; y += 20)
+			for (int x = 8; x < 1920; x += 20)
+				dots.push_back({ x, y, 3, 3 });
+	std::vector<SDL_Rect> shown;
+	for (auto& d : dots)
+		if (d.y >= top && d.y < SCREEN_HEIGHT && d.x < SCREEN_WIDTH) shown.push_back(d);
+	SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(renderer, 0x3a, 0x48, 0x70, alpha);
+	SDL_RenderFillRects(renderer, shown.data(), (int)shown.size());
 }
 
-// how far a rounded shape's edge is pulled in, this far from its top or bottom
-inline float inset(float radius, float fromEdge)
+// distance from a point to the edge of a rounded rectangle, negative inside
+inline float edgeDistance(float px, float py, float w, float h, float r)
 {
-	if (fromEdge >= radius) return 0.0f;
-	float d = radius - fromEdge;
-	return radius - std::sqrt(std::max(radius * radius - d * d, 0.0f));
+	float qx = std::abs(px - w / 2) - (w / 2 - r), qy = std::abs(py - h / 2) - (h / 2 - r);
+	float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
+	return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - r;
 }
 
-inline void blend(CST_Color c, int alpha)
+inline SDL_Texture* makeTexture(int w, int h, const std::vector<Uint32>& pixels)
 {
-	SDL_SetRenderDrawBlendMode(RootDisplay::renderer, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(RootDisplay::renderer, c.r, c.g, c.b, (Uint8)alpha);
+	auto texture = SDL_CreateTexture(RootDisplay::renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
+	SDL_UpdateTexture(texture, nullptr, pixels.data(), w * 4);
+	SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+	return texture;
 }
 
-// one row of a rounded shape, with soft ends
-inline void span(float from, float to, int row, CST_Color c, int alpha)
-{
-	auto renderer = RootDisplay::renderer;
-	int first = (int)std::ceil(from), last = (int)std::floor(to);
-	SDL_Rect line = { first, row, std::max(last - first, 0), 1 };
-	blend(c, alpha);
-	SDL_RenderFillRect(renderer, &line);
-	blend(c, (int)(alpha * (first - from)));
-	SDL_RenderDrawPoint(renderer, first - 1, row);
-	blend(c, (int)(alpha * (to - last)));
-	SDL_RenderDrawPoint(renderer, last, row);
-}
-
-// a rounded outline of the given thickness, or a filled shape when thick covers it
-inline void outline(int x, int y, int w, int h, int radius, int thick, CST_Color c, int alpha)
-{
-	float outer = std::min(radius, std::min(w, h) / 2);
-	float inner = std::max(outer - thick, 0.0f);
-	for (int row = 0; row < h; row++)
-	{
-		float edge = std::min(row, h - 1 - row) + 0.5f;
-		float out = inset(outer, edge);
-		if (edge < thick || thick * 2 >= w)
-			span(x + out, x + w - out, y + row, c, alpha);
-		else
-		{
-			float in = thick + inset(inner, edge - thick);
-			span(x + out, x + in, y + row, c, alpha);
-			span(x + w - in, x + w - out, y + row, c, alpha);
-		}
-	}
-}
-
-// soft light spreading outwards from a rounded shape
-inline void glow(int x, int y, int w, int h, int radius, int size, CST_Color c, int strength, int drop = 0)
-{
-	for (int i = 1; i <= size; i += 2)
-		outline(x - i, y - i + drop, w + i * 2, h + i * 2, radius + i, 2, c, strength * (size - i + 1) / size);
-}
-
-// selection: white ring, a gap, and a blue glow around it
-inline void ring(int x, int y, int w, int h, int radius)
-{
-	CST_Color white = { 0xff, 0xff, 0xff, 0xff }, blue = { 0x4f, 0x9b, 0xff, 0xff };
-	glow(x - 5, y - 5, w + 10, h + 10, radius + 5, 14, blue, 150);
-	outline(x - 5, y - 5, w + 10, h + 10, radius + 5, 3, white, 0xff);
-}
-
-// glossy pill: gradient, a light top edge and, for main actions, a coloured glow
+// glossy pill: gradient, light top edge and, for main actions, a coloured glow. Drawn once per size.
 inline void glossy(int x, int y, int w, int h, int radius, bool primary)
 {
-	CST_Color from = primary ? CST_Color{ 0x2f, 0x86, 0xff, 0xff } : CST_Color{ 0x2e, 0x32, 0x40, 0xff };
-	CST_Color to = primary ? CST_Color{ 0x23, 0x4f, 0xe0, 0xff } : CST_Color{ 0x26, 0x29, 0x35, 0xff };
-	CST_Color white = { 0xff, 0xff, 0xff, 0xff };
-	if (primary) glow(x, y, w, h, radius, 12, from, 70, 5);
-
-	float r = std::min(radius, std::min(w, h) / 2);
-	for (int column = 0; column < w; column++)
+	const int pad = 16;
+	static std::map<std::tuple<int, int, int, bool>, SDL_Texture*> cache;
+	auto& texture = cache[{ w, h, radius, primary }];
+	if (!texture)
 	{
-		float cut = inset(r, std::min(column, w - 1 - column) + 0.5f);
-		int top = y + (int)std::ceil(cut), bottom = y + h - (int)std::ceil(cut);
-		CST_Color c = { (Uint8)(from.r + (to.r - from.r) * column / w), (Uint8)(from.g + (to.g - from.g) * column / w), (Uint8)(from.b + (to.b - from.b) * column / w), 0xff };
-		SDL_Rect line = { x + column, top, 1, std::max(bottom - top, 0) };
-		blend(c, 0xff);
-		SDL_RenderFillRect(RootDisplay::renderer, &line);
-		int soft = (int)(255 * (std::ceil(cut) - cut));
-		blend(c, soft);
-		SDL_RenderDrawPoint(RootDisplay::renderer, x + column, top - 1);
-		SDL_RenderDrawPoint(RootDisplay::renderer, x + column, bottom);
-		blend(white, primary ? 90 : 40);
-		SDL_RenderDrawPoint(RootDisplay::renderer, x + column, top);
+		int tw = w + pad * 2, th = h + pad * 2;
+		float r = std::min(radius, std::min(w, h) / 2);
+		std::vector<Uint32> pixels(tw * th);
+		for (int py = 0; py < th; py++)
+			for (int px = 0; px < tw; px++)
+			{
+				float fx = px - pad + 0.5f, fy = py - pad + 0.5f;
+				float d = edgeDistance(fx, fy, w, h, r);
+				float cover = std::max(0.0f, std::min(1.0f, 0.5f - d));
+				float mix = std::max(0.0f, std::min(1.0f, fx / w));
+				float red = primary ? 0x2f - 0x0c * mix : 0x2e - 8 * mix;
+				float green = primary ? 0x86 - 0x37 * mix : 0x32 - 9 * mix;
+				float blue = primary ? 0xff - 0x1f * mix : 0x40 - 11 * mix;
+				// light catching the rim, strongest along the top
+				float rim = cover * std::max(0.0f, 1 - std::abs(d + 1)) * (fy < h / 2 ? 0.45f : 0.12f);
+				red += (255 - red) * rim; green += (255 - green) * rim; blue += (255 - blue) * rim;
+				float alpha = cover * 255;
+				if (primary && cover < 1)
+				{
+					float away = std::max(0.0f, edgeDistance(fx, fy - 5, w, h, r));
+					float light = 90 * std::max(0.0f, 1 - away / 11) * (1 - cover);
+					alpha = std::min(255.0f, alpha + light);
+				}
+				pixels[py * tw + px] = ((Uint32)alpha << 24) | ((Uint32)red << 16) | ((Uint32)green << 8) | (Uint32)blue;
+			}
+		texture = makeTexture(tw, th, pixels);
 	}
-	outline(x, y, w, h, radius, 1, white, primary ? 30 : 35);
+	SDL_Rect to = { x - pad, y - pad, w + pad * 2, h + pad * 2 };
+	SDL_RenderCopy(RootDisplay::renderer, texture, nullptr, &to);
 }
 
-// something tappable, drawn with our outline in place of the toolkit's square glow
+// selection: white ring, a gap and a blue glow. One small picture stretched to any size.
+inline void ring(int x, int y, int w, int h, int radius)
+{
+	const int pad = 20;
+	radius = std::max(0, std::min(radius, std::min(w, h) / 2));
+	int c = radius + pad, size = c * 2 + 1;
+	static std::map<int, SDL_Texture*> cache;
+	auto& texture = cache[radius];
+	if (!texture)
+	{
+		int inner = radius * 2 + 1;
+		std::vector<Uint32> pixels(size * size);
+		for (int py = 0; py < size; py++)
+			for (int px = 0; px < size; px++)
+			{
+				float d = edgeDistance(px - pad + 0.5f, py - pad + 0.5f, inner, inner, radius);
+				float white = std::max(0.0f, std::min(1.0f, 2.0f - std::abs(d - 4)));
+				float light = d > 4 ? std::max(0.0f, 1 - (d - 4) / 15) : 0;
+				float alpha = std::max(white * 255, light * light * 190);
+				int red = 0x4f + (int)((255 - 0x4f) * white), green = 0x9b + (int)((255 - 0x9b) * white);
+				pixels[py * size + px] = ((Uint32)alpha << 24) | (red << 16) | (green << 8) | 0xff;
+			}
+		texture = makeTexture(size, size, pixels);
+	}
+	int sx[] = { 0, c, c + 1 }, sw[] = { c, 1, c };
+	int dx[] = { x - pad, x + radius, x + w - radius }, dw[] = { c, w - radius * 2, c };
+	int dy[] = { y - pad, y + radius, y + h - radius }, dh[] = { c, h - radius * 2, c };
+	for (int i = 0; i < 3; i++)
+		for (int j = 0; j < 3; j++)
+		{
+			SDL_Rect from = { sx[i], sx[j], sw[i], sw[j] }, to = { dx[i], dy[j], dw[i], dh[j] };
+			if (to.w > 0 && to.h > 0) SDL_RenderCopy(RootDisplay::renderer, texture, &from, &to);
+		}
+}
+
+// the item the controller cursor is on
+inline Element* focused = nullptr;
+
+// eases a value towards where it should be, the same speed at any frame rate
+inline void ease(float& value, float target, float dt)
+{
+	value += (target - value) * (1 - std::exp(-dt / 70.0f));
+	if (std::abs(target - value) < 0.4f) value = target;
+}
+
+inline float frameTime(Uint32& last)
+{
+	Uint32 now = SDL_GetTicks();
+	float dt = std::min<Uint32>(now - last, 50);
+	last = now;
+	return dt;
+}
+
+// sound effects live in resin/res/sfx_*.wav
+inline void sfx(const std::string& name)
+{
+#if defined(MUSIC)
+	if (std::filesystem::exists(SFX_OFF_PATH)) return;
+	static std::map<std::string, Mix_Chunk*> cache;
+	auto found = cache.find(name);
+	if (found == cache.end())
+		found = cache.emplace(name, Mix_LoadWAV((std::string(RAMFS "res/sfx_") + name + ".wav").c_str())).first;
+	if (found->second) Mix_PlayChannel(-1, found->second, 0);
+#else
+	(void)name;
+#endif
+}
+
+// something tappable that grows when selected
 class Tap : public Element
 {
 public:
 	bool pill = false;
 	bool primary = false;
+	float zoom = 0;
+	Uint32 last = 0;
 
 	void render(Element* parent) override
 	{
 		if (hidden) return;
+		ease(zoom, (focused == this || elasticCounter > NO_HIGHLIGHT) ? 5.0f : 0.0f, frameTime(last));
+		int g = (int)zoom;
+		x -= g; y -= g; width += g * 2; height += g * 2; cornerRadius += g;
+		for (auto& child : elements) { child->x += g; child->y += g; }
+
 		recalcPosition(parent);
 		if (pill) glossy(xAbs, yAbs, width, height, cornerRadius, primary);
 		int counter = elasticCounter;
 		elasticCounter = NO_HIGHLIGHT;
 		Element::render(parent);
 		elasticCounter = counter;
-		if (counter > NO_HIGHLIGHT)
-			ring(xAbs, yAbs, width, height, cornerRadius);
+
+		for (auto& child : elements) { child->x -= g; child->y -= g; }
+		x += g; y += g; width -= g * 2; height -= g * 2; cornerRadius -= g;
 	}
 };
 
@@ -211,7 +274,10 @@ inline Element* pill(Element* parent, const std::string& text, int x, int y, int
 	auto t = label(e, text, 17, textColor, 0, 0);
 	t->position((w - t->width) / 2, (h - t->height) / 2);
 	e->touchable = true;
-	e->action = std::move(action);
+	e->action = [action = std::move(action)]() {
+		sfx("select");
+		action();
+	};
 	return e;
 }
 

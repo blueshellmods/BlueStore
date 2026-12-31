@@ -22,6 +22,9 @@ using namespace std::string_literals; // for ""s
 MainDisplay::MainDisplay()
 	: RootDisplay()
 {
+	// the toolkit would paint a flat colour over our background
+	hasBackground = false;
+
 	// add in the sidebar, footer, and main app listing
 	sidebar = createNode<Sidebar>();
 	appList = createNode<AppList>(nullptr, sidebar);
@@ -61,6 +64,10 @@ void MainDisplay::setupMusic()
 {
 	// initialize music (only if MUSIC defined)
 	this->initMusic();
+#ifdef MUSIC
+	// a background.mp3 next to the app wins over the built-in loop
+	if (!music) music = Mix_LoadMUS(RAMFS "res/music.wav");
+#endif
 
 #ifdef MUSIC
 	// load the music state from a config file
@@ -95,15 +102,9 @@ bool MainDisplay::getDefaultAudioStateForPlatform()
 	return false;
 }
 
-// plays an sfx interface-moving-noise, if sound isn't muted
 void MainDisplay::playSFX()
 {
-#ifdef MUSIC
-	if (this->music && !Mix_PausedMusic())
-	{
-		Mix_PlayChannel(-1, this->click_sfx, 0);
-	}
-#endif
+	Ui::sfx("move");
 }
 
 MainDisplay::~MainDisplay()
@@ -501,12 +502,11 @@ bool MainDisplay::process(InputEvents* event)
 		}
 	}
 
-	// redraw now and then so late images and the clock show up
-	static int lastBubbleFrame = 0;
-	int ticks = CST_GetTicks();
-	if (event->noop && !showingSplash && !spinner && !hasScreens() && ticks - lastBubbleFrame >= 100)
+	// keep drawing so the animations stay smooth
+	static Uint32 lastFrame = 0;
+	if (event->noop && !showingSplash && !spinner && SDL_GetTicks() - lastFrame >= 16)
 	{
-		lastBubbleFrame = ticks;
+		lastFrame = SDL_GetTicks();
 		changed = true;
 	}
 
