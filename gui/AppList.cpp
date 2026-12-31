@@ -368,14 +368,21 @@ void AppList::buildHome(std::vector<Package>& packages)
 	int railY = 92 + heroHeight + 14;
 	int top = stacked ? SCREEN_HEIGHT + 24 : railY + 100 + 24;
 
-	// BlueStore's own apps fill the row under the showcase, Pac-Man Duels first
+	// front page, in order; the first seven that are in a repo are shown
+	const char* wanted[] = { "pacmanduels", "sonicmania", "our64", "ppsspp", "wiiustation",
+		"dynamisal", "moonlight", "retroarch", "unboundhq", "uflow" };
+	auto lower = [](std::string text) {
+		for (auto& c : text) c = tolower((unsigned char)c);
+		return text;
+	};
 	std::vector<Package*> picks;
-	for (auto& package : packages)
-		if (package.getPackageName() == "pacmanduels")
-			picks.push_back(&package);
-	for (auto& package : packages)
-		if (picks.size() < 7 && package.getPackageName() != "pacmanduels" && package.getIconUrl().find("blueshellmods") != std::string::npos)
-			picks.push_back(&package);
+	for (auto name : wanted)
+		for (auto& package : packages)
+			if (picks.size() < 7 && (lower(package.getPackageName()) == name || lower(package.getTitle()) == name))
+			{
+				picks.push_back(&package);
+				break;
+			}
 
 	if (!picks.empty())
 	{
@@ -391,6 +398,8 @@ void AppList::buildHome(std::vector<Package>& packages)
 		std::string art = std::string(RAMFS "res/hero/") + shown->getPackageName();
 		std::string backdrop = art + ".png";
 		hero->backgroundOpacity = 0; // no card: the artwork sits in the page
+		if (!std::ifstream(backdrop).good())
+			backdrop = art + "_screen.png"; // no artwork: use the screenshot
 		if (std::ifstream(backdrop).good())
 			hero->createNode<Ui::Blend>(backdrop, w, heroHeight);
 
