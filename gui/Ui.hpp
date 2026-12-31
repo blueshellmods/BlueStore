@@ -30,7 +30,7 @@ inline CST_Color muted = { 0x8d, 0x93, 0xa3, 0xff };
 inline CST_Color soft = { 0x7b, 0xa6, 0xf0, 0xff };
 inline CST_Color ink = { 0x12, 0x14, 0x1a, 0xff };
 
-enum : int { BG = 0x101115, HEADER = 0x17181d, CARD = 0x1c1d22, CHIP = 0x2a2d37, BLUE = 0x2563eb, NAVY = 0x0c295c, WHITE = 0xffffff };
+enum : int { BG = 0x1f2023, HEADER = 0x1a1b1e, CARD = 0x27282d, LINE = 0x3a3b40, CHIP = 0x2a2d37, BLUE = 0x2563eb, NAVY = 0x0c295c, WHITE = 0xffffff };
 
 // rounded rectangles come from one small cached corner picture per radius.
 // SDL2_gfx draws them line by line every frame, which is far slower.
@@ -96,13 +96,23 @@ inline void drawBackdrop(int alpha = 0xff, int top = 0)
 		bw = SCREEN_WIDTH;
 		bh = SCREEN_HEIGHT;
 		std::vector<Uint32> pixels(bw * bh);
+		auto near = [](float x, float y, float rx, float ry) {
+			return std::max(0.0f, 1 - std::sqrt((x / rx) * (x / rx) + (y / ry) * (y / ry)) / 0.7f);
+		};
 		for (int y = 0; y < bh; y++)
 			for (int x = 0; x < bw; x++)
 			{
-				int mix = (x * 64 / bw * 4 + y * 36 / bh * 7) / 2;
-				bool dot = x >= 8 && y >= 8 && (x - 8) % 20 < 3 && (y - 8) % 20 < 3;
-				pixels[y * bw + x] = dot ? 0xff3a4870u
-					: 0xff000000u | ((0x15 - 0x0a * mix / 256) << 16) | ((0x16 - 0x04 * mix / 256) << 8) | (0x1a + 0x20 * mix / 256);
+				float c[3] = { 0x1f, 0x20, 0x23 };
+				auto blend = [&c](float r, float g, float b, float a) {
+					c[0] += (r - c[0]) * a; c[1] += (g - c[1]) * a; c[2] += (b - c[2]) * a;
+				};
+				// two soft glows, then a fine dot every 20 pixels
+				blend(37, 99, 235, 0.26f * near(x - 0.78f * bw, y - 0.06f * bh, 0.6f * bw, 0.7f * bh));
+				blend(60, 130, 255, 0.12f * near(x - 0.04f * bw, y - 0.30f * bh, 0.55f * bw, 0.8f * bh));
+				float dx = (x % 20) - 9.5f, dy = (y % 20) - 9.5f;
+				float dot = std::max(0.0f, std::min(1.0f, (1.4f - std::sqrt(dx * dx + dy * dy)) / 0.3f));
+				blend(160, 180, 188, 0.16f * dot);
+				pixels[y * bw + x] = 0xff000000u | ((Uint32)c[0] << 16) | ((Uint32)c[1] << 8) | (Uint32)c[2];
 			}
 		backdrop = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, bw, bh);
 		SDL_UpdateTexture(backdrop, nullptr, pixels.data(), bw * 4);
@@ -252,7 +262,14 @@ public:
 		if (panelColor >= 0)
 		{
 			recalcPosition(parent);
-			fill(xAbs, yAbs, width, height, panelColor, cornerRadius, backgroundOpacity);
+			if (panelColor == CARD)
+			{
+				// thin light edge around cards
+				fill(xAbs, yAbs, width, height, LINE, cornerRadius, backgroundOpacity);
+				fill(xAbs + 1, yAbs + 1, width - 2, height - 2, panelColor, cornerRadius - 1, backgroundOpacity);
+			}
+			else
+				fill(xAbs, yAbs, width, height, panelColor, cornerRadius, backgroundOpacity);
 		}
 		Element::render(parent);
 	}
