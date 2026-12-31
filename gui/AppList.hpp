@@ -74,6 +74,7 @@ public:
 	void rebuildUI();
 
 	std::string browseCategory = "_all";
+	std::string featured = "pacmanduels"; // app in the Home showcase
 	bool showUpdates = false; // which half of the Library is open
 
 private:

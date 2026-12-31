@@ -8,6 +8,7 @@
 
 #include "../libs/get/src/Utils.hpp"
 
+#include "Handheld.hpp"
 #include "HiddenApps.hpp"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 
 std::string AppList::sortingDescriptions[TOTAL_SORTS] = {
 	"listing.sort.recent",
@@ -142,6 +144,8 @@ bool AppList::process(InputEvents* event)
 			int target = gliding ? scrollTarget : this->y;
 			if (top + item->height + target > view - 30) target = view - 30 - top - item->height;
 			if (top + target < 140) target = std::min(0, 140 - top);
+			// anything on the first screen shows the page from the top
+			if (top + item->height <= view - 30) target = 0;
 			if (!gliding) scrollPos = this->y;
 			scrollTarget = target;
 			gliding = true;
@@ -360,38 +364,89 @@ void AppList::addCard(Package& package, int px, int py, int w, bool getButton)
 void AppList::buildHome(std::vector<Package>& packages)
 {
 	bool stacked = Ui::stackedHome();
-	int heroHeight = stacked ? 590 : 420;
-	int top = stacked ? SCREEN_HEIGHT + 24 : 100 + heroHeight + 30;
+	int heroHeight = stacked ? 480 : 420;
+	int railY = 92 + heroHeight + 14;
+	int top = stacked ? SCREEN_HEIGHT + 24 : railY + 100 + 24;
 
-	// the big pick on the left and two smaller ones beside it
-	const char* wanted[] = { "pacmanduels", "our64", "pro2vwii" };
-	for (int slot = 0; slot < 3; slot++)
-		for (auto& package : packages)
+	// BlueStore's own apps fill the row under the showcase, Pac-Man Duels first
+	std::vector<Package*> picks;
+	for (auto& package : packages)
+		if (package.getPackageName() == "pacmanduels")
+			picks.push_back(&package);
+	for (auto& package : packages)
+		if (picks.size() < 7 && package.getPackageName() != "pacmanduels" && package.getIconUrl().find("blueshellmods") != std::string::npos)
+			picks.push_back(&package);
+
+	if (!picks.empty())
+	{
+		Package* shown = picks[0];
+		for (auto pick : picks)
+			if (pick->getPackageName() == featured) shown = pick;
+
+		int w = SCREEN_WIDTH - 64;
+		auto hero = Ui::box(this, 32, 92, w, heroHeight, 0x000000, 24);
+		hero->tag = TAG_APP_CARD;
+
+		// optional artwork in resin/res/hero, named after the package
+		std::string art = std::string(RAMFS "res/hero/") + shown->getPackageName();
+		std::string backdrop = art + ".png";
+		bool hasBackdrop = std::ifstream(backdrop).good();
+		if (hasBackdrop)
 		{
-			if (package.getPackageName() != wanted[slot]) continue;
-			bool big = slot == 0;
-			int w = big ? 810 : 388;
-			int h = big ? heroHeight : (heroHeight - 16) / 2;
-			auto tile = Ui::box(this, big ? 32 : 860, slot == 2 ? 100 + h + 16 : 100, w, h, Ui::CARD, 24);
-			tile->tag = TAG_APP_CARD;
-			appArt(tile, package, 10, 10, w - 20, h - 20);
-			auto shade = Ui::box(tile, 10, h - (big ? 180 : 140), w - 20, big ? 170 : 130, 0x080a12, 14);
-			shade->backgroundOpacity = 0xc0;
-			Ui::label(tile, big ? "App of the day" : appKind(package), 15, &Ui::soft, 30, h - (big ? 168 : 132));
-			auto name = Ui::label(tile, package.getTitle(), big ? 40 : 26, &Ui::white, 30, h - (big ? 146 : 110));
-			Ui::fit(name, package.getTitle(), w - 60);
-
-			auto card = createNode<AppCard>(package, this, w, false);
-			card->tag = TAG_APP_CARD;
-			card->hide(); // holds the package for the buttons below
-			auto get = addPill(tile, package.getStatus() == INSTALLED ? "View" : "Get", 30, h - 68, 96, Ui::BLUE, [card]() {
-				if (card->package->getStatus() == INSTALLED) card->displaySubscreen();
-				else card->download();
-			});
-			get->cornerRadius = 26;
-			addPill(tile, "Details", 140, h - 68, 120, Ui::CHIP, std::bind(&AppCard::displaySubscreen, card));
-			break;
+			auto image = hero->createNode<ImageElement>(backdrop.c_str());
+			image->resize(w - 20, heroHeight - 20);
+			image->position(10, 10);
+			Ui::box(hero, 10, 10, w - 20, heroHeight - 20, 0x000000, 1)->backgroundOpacity = 0xb4;
 		}
+
+		// logo, description and buttons on the left
+		std::string logo = art + "_logo.png";
+		if (std::ifstream(logo).good())
+		{
+			auto image = hero->createNode<ImageElement>(logo.c_str());
+			image->resize(450, 200);
+			image->position(40, 36);
+		}
+		else
+			appArt(hero, *shown, 40, 36, 450, 200);
+		Ui::label(hero, shown->getShortDescription(), 20, &Ui::white, 48, 256, 440);
+
+		// the console on the right
+		auto console = hero->createNode<Ui::Handheld>();
+		console->position(520, (heroHeight - 330) / 2);
+		console->clip = art + ".mpg";
+		std::string screen = art + "_screen.png";
+		if (std::ifstream(screen).good())
+			console->still = screen;
+		else
+			appArt(console, *shown, 98, 34, 464, 261);
+
+		auto card = createNode<AppCard>(*shown, this, w, false);
+		card->tag = TAG_APP_CARD;
+		card->hide(); // holds the package for the buttons below
+		int status = shown->getStatus();
+		addPill(hero, status == INSTALLED ? "View" : status == UPDATE ? "Update" : "Get", 48, heroHeight - 72, 150, Ui::BLUE, [card]() {
+			if (card->package->getStatus() == INSTALLED) card->displaySubscreen();
+			else card->download();
+		});
+		addPill(hero, "Details", 214, heroHeight - 72, 150, Ui::CHIP, std::bind(&AppCard::displaySubscreen, card));
+
+		for (int i = 0; i < (int)picks.size(); i++)
+		{
+			bool active = picks[i] == shown;
+			auto thumb = Ui::box<Ui::Tap>(this, 32 + i * 175, railY, 166, 100, active ? Ui::BLUE : Ui::CARD, 16);
+			thumb->tag = TAG_APP_CARD;
+			appArt(thumb, *picks[i], 6, 6, 154, 88);
+			thumb->touchable = true;
+			std::string name = picks[i]->getPackageName();
+			thumb->action = [this, name]() {
+				Ui::sfx("select");
+				featured = name;
+				needsUpdate = true;
+			};
+			focusable.push_back(thumb);
+		}
+	}
 
 	auto section = [this](const std::string& title, int sy, std::function<void()> seeAll) {
 		auto heading = Ui::label(this, title, 26, &Ui::white, 32, sy + 8);
