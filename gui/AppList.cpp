@@ -223,6 +223,48 @@ void AppList::render(Element* parent)
 		Ui::drawBackdrop(255 - (int)(age * 255 / 220), 76);
 }
 
+bool AppList::sortCompare(const Package& left, const Package& right)
+{
+	// handle the supported sorting modes
+	switch (sortMode)
+	{
+	case ALPHABETICAL:
+		return left.getTitle().compare(right.getTitle()) < 0;
+	case POPULARITY:
+		return left.getDownloadCount() > right.getDownloadCount();
+	case SIZE:
+		return left.getDownloadSize() > right.getDownloadSize();
+	case RECENT:
+		break;
+	default:
+		break;
+	}
+
+	// RECENT sort order is the default view, so it puts updates and installed apps first
+	auto statusPriority = [](int status) -> int
+	{
+		switch (status)
+		{
+		case UPDATE:
+			return 0;
+		case INSTALLED:
+			return 1;
+		case LOCAL:
+			return 2;
+		case GET:
+			return 3;
+		}
+		return 4;
+	};
+	int priorityLeft = statusPriority(left.getStatus());
+	int priorityRight = statusPriority(right.getStatus());
+
+	if (priorityLeft == priorityRight)
+		return left.getUpdatedAtTimestamp() > right.getUpdatedAtTimestamp();
+
+	return priorityLeft < priorityRight;
+}
+
 void AppList::finishInitialLoad()
 {
 	update();
