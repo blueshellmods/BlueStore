@@ -1,30 +1,19 @@
-#include "../libs/chesto/src/Constraint.hpp"
 #include "MainDisplay.hpp"
+#include "Ui.hpp"
+#include <ctime>
 
-#ifndef APP_VERSION
-#define APP_VERSION "0.0.0"
-#endif
-
-// BlueStore: the categories are now a tab bar across the top of the screen
-static CST_Color tabWhite = { 0xff, 0xff, 0xff, 0xff };
-static CST_Color tabMuted = { 0x8d, 0x96, 0xad, 0xff };
-static CST_Color tabInk = { 0x0a, 0x0d, 0x16, 0xff };
+static const char* TAB_NAMES[TOTAL_CATS] = { "Home", "Browse", "Search", "Library", "Settings" };
+#define TAB_X(i) (340 + (i) * 126)
 
 Sidebar::Sidebar()
 	: ListElement()
 {
-	title = createNode<TextElement>("BlueStore", 28, &tabWhite);
-	title->position(32, 24);
-
+	logo = createNode<ImageElement>(LOGO_PATH);
+	logo->resize(60, 60);
+	logo->position(32, 8);
 	for (int i = 0; i < TOTAL_CATS; i++)
-	{
-		std::string label = i == 0 ? "Home" : std::string(cat_value[i]) == "mod" ? "Mods" : i18n(cat_names[i]);
-		category[i].name = createNode<TextElement>(label.c_str(), 17, &tabMuted);
-		category[i].activeName = createNode<TextElement>(label.c_str(), 17, &tabInk);
-	}
-
-	hint = createNode<TextElement>("A  Open       X  Featured       Y  Sort       L / R  Tabs       -  Quit", 16, &tabWhite);
-	hint->position(32, SCREEN_HEIGHT - 32);
+		names[i] = createNode<TextElement>(TAB_NAMES[i], 18, &Ui::muted);
+	clock = createNode<TextElement>("00:00", 18, &Ui::white);
 }
 
 Sidebar::~Sidebar()
@@ -39,107 +28,69 @@ void Sidebar::addHints()
 bool Sidebar::process(InputEvents* event)
 {
 	int next = curCategory;
+	bool tapped = false;
 
 	if (event->pressed(L_BUTTON))
 		next = (curCategory + TOTAL_CATS - 1) % TOTAL_CATS;
 	else if (event->pressed(R_BUTTON))
 		next = (curCategory + 1) % TOTAL_CATS;
 	else if (event->isTouchDown())
-	{
 		for (int i = 0; i < TOTAL_CATS; i++)
-			if (event->touchIn(220 + i * 130, 16, 122, 52))
+			if (event->touchIn(TAB_X(i), 10, 122, 56))
+			{
 				next = i;
-	}
-
-	// the footer's Sort and Quit can be tapped too
-	if (event->isTouchDown() && appList)
-	{
-		if (event->touchIn(270, SCREEN_HEIGHT - 42, 100, 42) && curCategory != TOTAL_CATS - 1)
-		{
-			appList->cycleSort();
-			return true;
-		}
-		if (event->touchIn(500, SCREEN_HEIGHT - 42, 90, 42))
-			RootDisplay::mainDisplay->requestQuit();
-	}
+				tapped = true;
+			}
 
 	if (next == curCategory || !appList)
 		return false;
 
-	curCategory = next;
-	appList->y = 0;
-	appList->highlighted = appList->touchMode ? -1 : 0;
-	appList->update();
+	appList->openTab(next);
+	// tapping Search goes straight to the keyboard
+	if (tapped && next == TAB_SEARCH)
+		appList->toggleKeyboard();
 	((MainDisplay*)RootDisplay::mainDisplay)->playSFX();
 	return true;
 }
 
 void Sidebar::render(Element* parent)
 {
-	auto renderer = RootDisplay::renderer;
-	// solid backing so scrolled tiles pass cleanly underneath
-	CST_roundedBoxRGBA(renderer, 0, 0, SCREEN_WIDTH, 84, 1, 0x0a, 0x0d, 0x16, 0xf8);
-	CST_roundedBoxRGBA(renderer, 0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, SCREEN_HEIGHT, 1, 0x0a, 0x0d, 0x16, 0xf8);
+	Ui::fill(0, 0, SCREEN_WIDTH, 76, Ui::HEADER);
 
 	for (int i = 0; i < TOTAL_CATS; i++)
 	{
-		int tx = 220 + i * 130;
 		bool active = i == curCategory;
-
-		auto label = active ? category[i].activeName : category[i].name;
-		category[i].name->hidden = active;
-		category[i].activeName->hidden = !active;
-
-		// white pill behind the open tab (drawn before its label)
 		if (active)
-			CST_roundedBoxRGBA(renderer, tx + 6, 22, tx + 116, 62, 20, 0xff, 0xff, 0xff, 0xff);
-
-		int w, h;
-		label->getTextureSize(&w, &h);
-		label->position(tx + (122 - w) / 2, 42 - h / 2);
+		{
+			Ui::fill(TAB_X(i) + 6, 17, 110, 47, 0x4f8cff, 18);
+			Ui::fill(TAB_X(i) + 6, 14, 110, 46, Ui::CHIP, 18);
+		}
+		names[i]->setColor(active ? Ui::white : Ui::muted);
+		names[i]->update();
+		names[i]->position(TAB_X(i) + 61 - names[i]->width / 2, 37 - names[i]->height / 2);
 	}
+
+	time_t now = time(0);
+	char text[8];
+	strftime(text, sizeof(text), "%H:%M", localtime(&now));
+	if (clockText != text)
+	{
+		clockText = text;
+		clock->setText(clockText);
+		clock->update();
+	}
+	clock->position(SCREEN_WIDTH - 32 - clock->width, 26);
 
 	super::render(parent);
 }
 
 std::string Sidebar::currentCatName()
 {
-	if (this->curCategory >= 0 && this->curCategory < TOTAL_CATS)
-		return i18n(this->cat_names[this->curCategory]);
-
-	return std::string("?");
+	return TAB_NAMES[curCategory];
 }
 
 std::string Sidebar::currentCatValue()
 {
-	if (this->curCategory >= 0 && this->curCategory < TOTAL_CATS)
-		return std::string(this->cat_value[this->curCategory]);
-
-	return std::string("?");
+	const char* values[TOTAL_CATS] = { "_all", "_browse", "_search", "_library", "_settings" };
+	return values[curCategory];
 }
-
-#if defined(USE_OSC_BRANDING)
-rgb getOSCCategoryColor(std::string category)
-{
-	if (category == "emulators")
-	{
-		return fromRGB(0x34, 0xED, 0x90);
-	}
-	else if (category == "games")
-	{
-		return fromRGB(0xED, 0x34, 0x9F);
-	}
-	else if (category == "utilities")
-	{
-		return fromRGB(0x34, 0xBE, 0xED);
-	}
-	else if (category == "media")
-	{
-		return fromRGB(0xff, 0xd3, 0x24);
-	}
-	else
-	{
-		return fromRGB(0xFF, 0xFF, 0xFF);
-	}
-}
-#endif

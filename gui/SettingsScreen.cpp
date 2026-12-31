@@ -1,3 +1,4 @@
+#include "Ui.hpp"
 #include "MainDisplay.hpp"
 #include "../libs/chesto/src/TextElement.hpp"
 #include "../libs/chesto/src/Container.hpp"
@@ -438,33 +439,6 @@ void SettingsScreen::render(Element* parent)
 	if (this->parent == NULL)
 		this->parent = parent;
 
-    // draw a full screen dimmer background
-    // TODO: this is probably literally the fourth place we do this, and we do it a different way every time
-    CST_Rect fullDimens = { 0, 0, RootDisplay::screenWidth, RootDisplay::screenHeight };
-    CST_SetDrawBlend(RootDisplay::renderer, true);
-    CST_SetDrawColorRGBA(RootDisplay::renderer, 0, 0, 0, transitionAmt);
-	CST_FillRect(RootDisplay::renderer, &fullDimens);
-    CST_SetDrawBlend(RootDisplay::renderer, false);
-
-    // draw the header bg, only over where the pane is
-    auto row_x = elements[0]->xAbs;
-    CST_Rect headerDimens = { row_x, 0, width, 85 };
-    auto accentColor = RootDisplay::mainDisplay->backgroundColor;
-    CST_Color headerColor = {
-        (Uint8)(accentColor.r * 0xff),
-        (Uint8)(accentColor.g * 0xff),
-        (Uint8)(accentColor.b * 0xff),
-        0xff
-    };
-    CST_SetDrawColor(RootDisplay::renderer, headerColor);
-    CST_FillRect(RootDisplay::renderer, &headerDimens);
-
-	// draw a white background, width of the screen
-	CST_Rect dimens = { row_x, 85, width, height };
-
-	CST_SetDrawColor(RootDisplay::renderer, HBAS::ThemeManager::background);
-	CST_FillRect(RootDisplay::renderer, &dimens);
-
-    // draw the secondary color along the top
-    super::render(parent);
+	Ui::drawBackdrop();
+	super::render(parent);
 }

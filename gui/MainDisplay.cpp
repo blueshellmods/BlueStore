@@ -14,6 +14,7 @@
 
 #include "MainDisplay.hpp"
 #include "ThemeManager.hpp"
+#include "Ui.hpp"
 #include "main.hpp"
 
 using namespace std::string_literals; // for ""s
@@ -242,22 +243,66 @@ bool MainDisplay::checkMetaRepoForUpdates(Get* get)
 	return true;
 }
 
+#if defined(__WIIU__)
+// Mirrors the start of SDL2's private SDL_Window so its screen flags can be changed
+struct WindowHead
+{
+	const void* magic;
+	Uint32 id;
+	char* title;
+	SDL_Surface* icon;
+	int x, y, w, h, minW, minH, maxW, maxH;
+	Uint32 flags;
+};
+#define WIIU_GAMEPAD_ONLY 0x01000000u
+#define WIIU_TV_ONLY 0x02000000u
+#define WIIU_PREVENT_SWAP 0x04000000u
+#endif
+
+bool MainDisplay::stackedActive()
+{
+#if defined(__WIIU__)
+	if (!Ui::stackedHome() || showingSplash || spinner || hasScreens() || sidebar->curCategory != TAB_HOME)
+		return false;
+	// only touch the flags if the layout is what we expect
+	auto head = reinterpret_cast<WindowHead*>(window);
+	return head->id == SDL_GetWindowID(window) && head->flags == SDL_GetWindowFlags(window);
+#else
+	return false;
+#endif
+}
+
 void MainDisplay::render(Element* parent)
 {
 	if (showingSplash)
 		renderedSplash = true;
 
-	renderBackground(true);
+#if defined(__WIIU__)
+	if (stackedActive())
+	{
+		auto head = reinterpret_cast<WindowHead*>(window);
+		Uint32 flags = head->flags;
 
-	// faint dot grid behind everything
-	static std::vector<SDL_Rect> dots;
-	if (dots.empty())
-		for (int y = 8; y < SCREEN_HEIGHT; y += 16)
-			for (int x = 8; x < SCREEN_WIDTH; x += 16)
-				dots.push_back({ x, y, 2, 2 });
-	SDL_SetRenderDrawColor(renderer, 0x2a, 0x30, 0x45, 0xff);
-	SDL_RenderFillRects(renderer, dots.data(), (int)dots.size());
+		// top half to the TV, without showing it yet
+		head->flags = flags | WIIU_TV_ONLY | WIIU_PREVENT_SWAP;
+		Ui::drawBackdrop();
+		RootDisplay::render(parent);
 
+		// bottom half to the GamePad, then both appear together
+		head->flags = flags | WIIU_GAMEPAD_ONLY;
+		Ui::drawBackdrop();
+		appList->y -= SCREEN_HEIGHT;
+		sidebar->hidden = true;
+		RootDisplay::render(parent);
+		sidebar->hidden = false;
+		appList->y += SCREEN_HEIGHT;
+
+		head->flags = flags;
+		return;
+	}
+#endif
+
+	Ui::drawBackdrop();
 	RootDisplay::render(parent);
 }
 
@@ -406,12 +451,18 @@ bool MainDisplay::process(InputEvents* event)
 	// if (needsRedraw)
 	// 	appList->update();
 
+#if defined(__WIIU__)
+	// touches come from the GamePad, which shows the lower half of the page
+	if (stackedActive() && (event->isTouchDown() || event->isTouchDrag() || event->isTouchUp()))
+		event->yPos += SCREEN_HEIGHT;
+#endif
+
 	bool changed = RootDisplay::process(event);
 
-	// redraw about 30 times a second so the background bubbles keep moving
+	// redraw now and then so late images and the clock show up
 	static int lastBubbleFrame = 0;
 	int ticks = CST_GetTicks();
-	if (event->noop && !showingSplash && !spinner && !hasScreens() && ticks - lastBubbleFrame >= 33)
+	if (event->noop && !showingSplash && !spinner && !hasScreens() && ticks - lastBubbleFrame >= 100)
 	{
 		lastBubbleFrame = ticks;
 		changed = true;

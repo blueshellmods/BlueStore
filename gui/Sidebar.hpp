@@ -11,10 +11,12 @@ class AppList;
 #endif
 
 #if defined(USE_OSC_BRANDING)
-#define TOTAL_CATS 6
+#define TOTAL_CATS 5
 #else
-#define TOTAL_CATS 8
+#define TOTAL_CATS 5
 #endif
+
+enum { TAB_HOME, TAB_BROWSE, TAB_SEARCH, TAB_LIBRARY, TAB_SETTINGS };
 #pragma once
 
 class Sidebar : public ListElement
@@ -39,34 +41,13 @@ public:
 
 	bool showCurrentCategory = false;
 
-	// the currently selected category index
-	int curCategory = 0; // 0 is Home (all apps), search is last
-
-	// list of human-readable category titles and short names from the json
-#ifdef USE_OSC_BRANDING
-	const char* cat_names[TOTAL_CATS] = { "sidebar.search", "sidebar.all", "sidebar.utilities", "sidebar.emulators", "sidebar.games", "sidebar.media" };
-	const char* cat_value[TOTAL_CATS] = { "_search", "_all", "utilities", "emulators", "games", "media" };
-#else
-	const char* cat_names[TOTAL_CATS] = { "sidebar.all", "sidebar.games", "sidebar.emulators", "sidebar.tools", "sidebar.media", "sidebar.advanced", "Mods", "sidebar.search" };
-	const char* cat_value[TOTAL_CATS] = { "_all", "game", "emu", "tool", "media", "advanced", "mod", "_search" };
-#endif
+	// the currently open tab
+	int curCategory = TAB_HOME;
 
 private:
-	struct
-	{
-		ImageElement* icon;
-		TextElement* name;
-		TextElement* activeName;
-	} category[TOTAL_CATS];
-
+	TextElement* names[TOTAL_CATS];
 	ImageElement* logo;
-	TextElement* title;
-	TextElement* subtitle;
-
-	ImageElement* hider = nullptr;
-	TextElement* hint = nullptr;
+	TextElement* clock;
+	std::string clockText;
 };
 
-#if defined(USE_OSC_BRANDING)
-rgb getOSCCategoryColor(std::string category);
-#endif

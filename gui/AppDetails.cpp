@@ -21,6 +21,7 @@
 #include "ProgressScreen.hpp"
 #include "ThemeManager.hpp"
 #include "MainDisplay.hpp"
+#include "Ui.hpp"
 #include "main.hpp"
 
 int AppDetails::lastFrameTime = 99;
@@ -41,84 +42,67 @@ AppDetails::AppDetails(Package& package, AppList* appList, AppCard* appCard)
 void AppDetails::rebuildUI()
 {
 	removeAll();
-	
-	download = nullptr;
-	cancel = nullptr;
-	details = nullptr;
-	content = nullptr;
 	start = nullptr;
 	errorText = nullptr;
-	
-	// set the BG to the theme's
-	this->hasBackground = true;
-	this->backgroundColor = fromCST(HBAS::ThemeManager::background);
 
-	auto sidebarBg = std::make_unique<Element>();
-	sidebarBg->hasBackground = true;
-	sidebarBg->backgroundColor = RootDisplay::mainDisplay->backgroundColor;
-	sidebarBg->position(SCREEN_WIDTH - 360, 0);
-	sidebarBg->width = 360;
-	sidebarBg->height = SCREEN_HEIGHT;
-	addNode(std::move(sidebarBg));
+	auto back = Ui::pill(this, "‹ Back", 32, 96, 96, 48, Ui::CHIP, std::bind(&AppDetails::back, this));
+	(void)back;
 
-	auto effectiveScale = getEffectiveScale();
-	
-	download = createNode<Button>(getAction(package.get()), package->getStatus() == INSTALLED ? X_BUTTON : A_BUTTON, true, 30 * effectiveScale);
-	cancel = createNode<Button>(i18n("details.cancel"), B_BUTTON, true, 30 * effectiveScale, download->width);
-	details = createNode<TextElement>(getPackageDetails(package.get()).c_str(), 20 * effectiveScale, &white, false, 300);
-	content = createNode<AppDetailsContent>(package, appList->useBannerIcons);
+	auto art = Ui::box(this, 32, 160, 262, 202, Ui::NAVY, 18);
+	appArt(art, *package, 8, 8, 246, 186);
 
-	// download/update/remove button (2)
+	auto name = Ui::label(this, package->getTitle(), 44, &Ui::white, 322, 186);
+	Ui::fit(name, package->getTitle(), 900);
+	bool vwii = package->getIconUrl().find("oscwii") != std::string::npos;
+	Ui::label(this, package->getAuthor() + " · " + appKind(*package) + (vwii ? " · vWii" : " · Wii U"), 18, &Ui::muted, 322, 248);
 
-	download->position(SCREEN_WIDTH - 310, SCREEN_HEIGHT - 170);
-	download->action = std::bind(&AppDetails::proceed, this);
-
-	cancel->position(SCREEN_WIDTH - 310, SCREEN_HEIGHT - 90);
-	cancel->action = std::bind(&AppDetails::back, this);
-
-#if defined(_3DS) || defined(_3DS_MOCK)
-	download->position(SCREEN_WIDTH * effectiveScale - download->width * effectiveScale, 360);
-	cancel->position(SCREEN_WIDTH * effectiveScale - cancel->width * effectiveScale, 410);
-#endif
-
-	// display an additional launch/install button if the package is installed,  and has a binary or is a theme
-
-	bool hasBinary = package->getBinary() != "none";
-	bool isTheme = package->getCategory() == "theme";
-
-	if (package->getStatus() != GET && (hasBinary || isTheme))
+	int status = package->getStatus();
+	int bx = 322;
+	// a button that also has a controller shortcut
+	auto addButton = [this, &bx](const std::string& text, int key, int color, std::function<void()> action) {
+		Ui::pill(this, text, bx, 288, 140, 50, color, action);
+		auto shortcut = createNode<Button>(" ", key, true, 10);
+		shortcut->action = action;
+		shortcut->position(-500, -500); // off screen: only the button press is used
+		bx += 156;
+	};
+	if (status != INSTALLED)
+		addButton(getAction(package.get()), A_BUTTON, Ui::BLUE, std::bind(&AppDetails::proceed, this));
+	if (status != GET && package->getBinary() != "none")
 	{
-		download->position(SCREEN_WIDTH - 310, SCREEN_HEIGHT - 250);
-		cancel->position(SCREEN_WIDTH - 310, SCREEN_HEIGHT - 90);
-
-		std::string buttonLabel = i18n("details.launch");
-		bool injectorPresent = false;
-
-		if (isTheme) // should only happen on switch
-		{
-			auto installer = get->lookup("NXthemes_Installer");
-			injectorPresent = installer ? true : false; // whether or not the currently hardcoded installer package exists, in the future becomes something functionality-based like "theme_installer"
-			buttonLabel = (injectorPresent && installer->getStatus() == GET) ? i18n("details.injector") : i18n("details.inject");
-		}
-
-		// show the third button if a binary is present, or a theme injector is available (installed or not)
-		if (hasBinary || injectorPresent)
-		{
-			this->canLaunch = true;
-
-		auto startBtn = std::make_unique<Button>(buttonLabel, START_BUTTON, true, 30, download->width);
-		start = startBtn.get();
-		start->position(SCREEN_WIDTH - 310, SCREEN_HEIGHT - 170);
-		start->action = std::bind(&AppDetails::launch, this);
-		super::addNode(std::move(startBtn));
+		canLaunch = true;
+		addButton("Open", START_BUTTON, status == INSTALLED ? Ui::BLUE : Ui::CHIP, std::bind(&AppDetails::launch, this));
 	}
-}	// more details
+	if (status != GET)
+		addButton(i18n("details.remove"), X_BUTTON, Ui::CHIP, std::bind(&AppDetails::removePackage, this));
 
-	details->position(SCREEN_WIDTH - 340, 50);
+	std::string about = package->getLongDescription().empty() ? package->getShortDescription() : package->getLongDescription();
+	for (size_t at; (at = about.find("\\n")) != std::string::npos;)
+		about.replace(at, 2, "\n");
+	if (about.size() > 420)
+	{
+		size_t cut = 420;
+		while (cut > 0 && (about[cut] & 0xC0) == 0x80) cut--;
+		about = about.substr(0, cut) + "...";
+	}
+	auto aboutBox = Ui::box(this, 32, 394, 784, 300, Ui::CARD, 24);
+	Ui::label(aboutBox, "About", 22, &Ui::white, 24, 22);
+	Ui::label(aboutBox, about, 17, &Ui::muted, 24, 64, 736);
 
-	// the scrollable portion of the app details page
-	content->moreByAuthor->action = std::bind(&AppDetails::moreByAuthor, this);
-	content->reportIssue->action = std::bind(&AppDetails::leaveFeedback, this);
+	auto info = Ui::box(this, 832, 376, 416, 150, Ui::CARD, 24);
+	Ui::label(info, "Version " + package->getVersion(), 18, &Ui::white, 24, 22);
+	Ui::label(info, "Size " + package->getHumanDownloadSize(), 18, &Ui::white, 24, 58);
+	Ui::label(info, "Updated " + std::string(i18n_date(package->getUpdatedAtTimestamp())), 18, &Ui::white, 24, 94);
+}
+
+void AppDetails::removePackage()
+{
+	if (operating) return;
+	get->remove(*package);
+	auto* list = appList;
+	RootDisplay::popScreen();
+	if (list)
+		RootDisplay::deferAction([list]() { list->update(); });
 }
 
 AppDetails::~AppDetails()
@@ -343,7 +327,7 @@ void AppDetails::launch()
 		// printf("Failed to launch.");
 		auto errText = std::make_unique<TextElement>(i18n("errors.applaunch"), 24, &red, false, 300);
 	errorText = errText.get();
-	errorText->position(970, 430);
+	errorText->position(832, 560);
 	super::addNode(std::move(errText));
 	this->canLaunch = false;
 	}
@@ -367,7 +351,7 @@ void AppDetails::moreByAuthor()
 {
 	const char* author = this->package->getAuthor().c_str();
 	appList->sidebar->searchQuery = std::string(author);
-	appList->sidebar->curCategory = TOTAL_CATS - 1;
+	appList->sidebar->curCategory = TAB_SEARCH;
 	appList->update();
 	appList->y = 0;
 	appList->keyboard->hidden = true;
@@ -502,8 +486,9 @@ void AppDetails::render(Element* parent)
 	if (this->parent == NULL)
 		this->parent = parent;
 
-	// draw all elements
+	Ui::drawBackdrop();
 	super::render(parent);
+	appList->sidebar->render(this);
 }
 
 int AppDetails::updatePopupStatus(int status, int num, int num_total)

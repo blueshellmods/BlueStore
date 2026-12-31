@@ -49,6 +49,7 @@ public:
 	void proceed();
 	void back();
 	void launch();
+	void removePackage();
 
 	void moreByAuthor();
 	void leaveFeedback();

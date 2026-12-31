@@ -64,10 +64,12 @@ namespace HBAS::ThemeManager
             isDarkMode = (preferredTheme == THEME_DARK);
         }
 
+        isDarkMode = true; // the BlueStore design is dark only
+
         // Set colors for dark mode
         if (isDarkMode)
         {
-            background = {0x0a, 0x0d, 0x16, 0xff};
+            background = {0x10, 0x11, 0x15, 0xff};
             textPrimary = {0xff, 0xff, 0xff, 0xff};
             textSecondary = {0x8d, 0x96, 0xad, 0xff};
         }

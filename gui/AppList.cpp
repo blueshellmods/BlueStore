@@ -1,23 +1,19 @@
 #include "VWii.hpp"
 #include "AboutScreen.hpp"
-#include "FeedbackCenter.hpp"
+#include "AppList.hpp"
 #include "MainDisplay.hpp"
 #include "SettingsScreen.hpp"
-#include "ThemeManager.hpp"
+#include "Ui.hpp"
 #include "main.hpp"
 
 #include "../libs/get/src/Utils.hpp"
 
-#include "../libs/chesto/src/Constraint.hpp"
-#include "../libs/chesto/src/EKeyboard.hpp"
-#include "../libs/chesto/src/RootDisplay.hpp"
-
 #include "HiddenApps.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdlib> // std::rand, std::srand
-#include <ctime>   // std::time
+#include <climits>
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 
 std::string AppList::sortingDescriptions[TOTAL_SORTS] = {
@@ -28,433 +24,142 @@ std::string AppList::sortingDescriptions[TOTAL_SORTS] = {
 	"listing.sort.random"
 };
 
-CST_Color AppList::red = { 0xff, 0, 0, 0xff };
-CST_Color AppList::lighterRed = { 0xef, 0x48, 0x48, 0xff };
-
 AppList::AppList(Get* get, Sidebar* sidebar)
-	: get(get)		   // the main get instance that contains repo info and stuff
-	, sidebar(sidebar) // the sidebar, which will store the currently selected category info
+	: get(get)
+	, sidebar(sidebar)
 {
-	auto quitBtn = createNode<Button>(i18n("listing.quit"), SELECT_BUTTON, isDark, 15);
-	quitBtn->tag = TAG_QUIT_BTN;
-	
-	
-	auto sortBtn = createNode<Button>(i18n("listing.adjustsort"), Y_BUTTON, isDark, 15);
-	sortBtn->tag = TAG_SORT_BTN;
-	
-	auto keyboardBtn = createNode<Button>(i18n("listing.togglekeyboard"), Y_BUTTON, isDark, 15);
-	keyboardBtn->tag = TAG_KEYBOARD_BTN;
-	
-	auto backspaceBtn = createNode<Button>(i18n("listing.delete"), B_BUTTON, isDark, 15);
-	backspaceBtn->tag = TAG_BACKSPACE_BTN;
-	
-	auto nowPlayingText = createNode<TextElement>(" ", 20, &HBAS::ThemeManager::textPrimary);
-	nowPlayingText->tag = TAG_NOW_PLAYING_TEXT;
-
-	auto category = createNode<TextElement>("", 28);
-	category->tag = TAG_CATEGORY_TEXT;
-	
-	auto sortBlurb = createNode<TextElement>("", 15);
-	sortBlurb->tag = TAG_SORT_BLURB;
-
-#if defined(MUSIC)
-	auto muteBtn = createNode<Button>(" ", X_BUTTON, isDark, 15, 90);
-	muteBtn->tag = TAG_MUTE_BTN;
-	
-	auto muteIcon = createNode<ImageElement>(RAMFS "res/mute.png");
-	muteIcon->tag = TAG_MUTE_ICON;
-	
-	auto unmuteIcon = createNode<ImageElement>(RAMFS "res/unmute.png");
-	unmuteIcon->tag = TAG_UNMUTE_ICON;
-	
-	auto nowPlayingIcon = createNode<ImageElement>(RAMFS "res/nowplaying.png");
-	nowPlayingIcon->tag = TAG_NOW_PLAYING_ICON;
-#endif
-
 	keyboard = createNode<GlassKeyboard>();
-
-	R = 3;
-	this->x = 73;
-
-	// the offset of how far along scroll'd we are
-	this->y = 0;
-
-	// initialize random numbers used for sorting
-	std::srand(unsigned(std::time(0)));
-
-	// hide all UI elements initially (will be shown in update())
-	quitBtn->hide();
-	sortBtn->hide();
-	keyboardBtn->hide();
-	backspaceBtn->hide();
-	nowPlayingText->hide();
-	category->hide();
-	sortBlurb->hide();
-	keyboard->hide();
-#if defined(MUSIC)
-	muteBtn->hide();
-	muteIcon->hide();
-	unmuteIcon->hide();
-	nowPlayingIcon->hide();
-#endif
-
-	// quit button
-	quitBtn->action = []()
-	{
-		RootDisplay::mainDisplay->requestQuit();
-	};
-
-	// additional buttons
-	sortBtn->action = std::bind(&AppList::cycleSort, this);
-
-#if defined(MUSIC)
-	muteBtn->action = std::bind(&AppList::toggleAudio, this);
-	muteIcon->resize(32, 32);
-	unmuteIcon->resize(32, 32);
-	nowPlayingIcon->resize(26, 26);
-#endif
-
-	// search buttons
-	keyboardBtn->action = std::bind(&AppList::toggleKeyboard, this);
-
-	backspaceBtn->action = [this](void)
-	{
-		this->keyboard->backspace();
-	};
-
-	// keyboard input callback
 	keyboard->typeAction = std::bind(&AppList::keyboardInputCallback, this);
 	keyboard->width = 700;
 	keyboard->updateSize();
-
-	useBannerIcons = true;
-
-	rebuildUI(); // other text components and colors
+	keyboard->hide();
+	std::srand(unsigned(std::time(0)));
 }
 
 void AppList::rebuildUI()
 {
-	// for every text element (and button?) that we own, poke/reload it, then do a normal reload of all cards
-
-	// TODO: this avoids raw pointers, but ideally the buttons would all be rebuilt every time from the Screen's state, not each have their own hide/show states
-	auto category = findElementByTag<TextElement>(TAG_CATEGORY_TEXT);
-	auto sortBlurb = findElementByTag<TextElement>(TAG_SORT_BLURB);
-	auto quitBtn = findElementByTag<Button>(TAG_QUIT_BTN);
-	auto creditsBtn = findElementByTag<Button>(TAG_CREDITS_BTN);
-	auto sortBtn = findElementByTag<Button>(TAG_SORT_BTN);
-	auto keyboardBtn = findElementByTag<Button>(TAG_KEYBOARD_BTN);
-	auto backspaceBtn = findElementByTag<Button>(TAG_BACKSPACE_BTN);
-	auto nowPlayingText = findElementByTag<TextElement>(TAG_NOW_PLAYING_TEXT);
-
-	// category text
-	if (category) {
-		category->setText(this->sidebar->currentCatName());
-		category->setSize(28);
-		category->setColor(HBAS::ThemeManager::textPrimary);
-		category->update();
-	}
-
-	// sort mode text
-	if (sortBlurb) {
-		sortBlurb->setText(i18n(sortingDescriptions[this->sortMode]).c_str());
-		sortBlurb->setSize(15);
-		sortBlurb->setColor(HBAS::ThemeManager::textSecondary);
-		sortBlurb->update();
-	}
-
-	if (quitBtn) {
-		quitBtn->updateText(i18n("listing.quit"));
-		quitBtn->dark = isDark;
-		quitBtn->needsRedraw = true;
-	}
-	
-	if (creditsBtn) {
-		creditsBtn->updateText(i18n("listing.credits"));
-		creditsBtn->dark = isDark;
-		creditsBtn->needsRedraw = true;
-	}
-	
-	if (sortBtn) {
-		sortBtn->updateText(i18n("listing.adjustsort"));
-		sortBtn->dark = isDark;
-		sortBtn->needsRedraw = true;
-	}
-	
-	if (keyboardBtn) {
-		keyboardBtn->updateText(i18n("listing.togglekeyboard"));
-		keyboardBtn->dark = isDark;
-		keyboardBtn->needsRedraw = true;
-	}
-	
-	if (backspaceBtn) {
-		backspaceBtn->updateText(i18n("listing.delete"));
-		backspaceBtn->dark = isDark;
-		backspaceBtn->needsRedraw = true;
-	}
-
-#if defined(MUSIC)
-	auto muteBtn = findElementByTag<Button>(TAG_MUTE_BTN);
-	if (muteBtn) {
-		muteBtn->dark = isDark;
-		muteBtn->needsRedraw = true;
-		muteBtn->text.setColor(HBAS::ThemeManager::textSecondary);
-		muteBtn->text.update();
-		muteBtn->updateBounds();
-	}
-#endif
-
-	auto myRed = isDark ? lighterRed : red;
-	auto mainDisplay = (MainDisplay*)RootDisplay::mainDisplay;
-
-	if (mainDisplay->isLowMemoryMode())
-	{
-		// applet mode, display a warning
-		useBannerIcons = false;
-		if (nowPlayingText) {
-			nowPlayingText->setText(i18n("listing.appletwarning").c_str());
-			nowPlayingText->setColor(myRed);
-			nowPlayingText->update();
-		}
-		printf("Low memory mode detected, disabling banner icons\n");
-	}
-
-	// update current app listing
 	update();
+}
+
+void AppList::openTab(int tab)
+{
+	sidebar->curCategory = tab;
+	y = 0;
+	highlighted = touchMode ? -1 : 0;
+	keyboard->hide();
+	needsUpdate = true;
+}
+
+bool AppList::moveFocus(int dx, int dy)
+{
+	if (focusable.empty()) return false;
+	if (highlighted < 0 || highlighted >= (int)focusable.size())
+	{
+		highlighted = 0;
+		return true;
+	}
+	// nearest item in that direction, favouring ones that line up
+	auto from = focusable[highlighted];
+	int best = -1, bestScore = INT_MAX;
+	for (int i = 0; i < (int)focusable.size(); i++)
+	{
+		auto to = focusable[i];
+		int cx = (to->xAbs + to->width / 2) - (from->xAbs + from->width / 2);
+		int cy = (to->yAbs + to->height / 2) - (from->yAbs + from->height / 2);
+		int along = cx * dx + cy * dy;
+		if (i == highlighted || along <= 0 || (dy && std::abs(cy) < from->height / 2)) continue;
+		int score = along + 2 * std::abs(dx ? cy : cx);
+		if (score < bestScore)
+		{
+			best = i;
+			bestScore = score;
+		}
+	}
+	if (best < 0) return false;
+	highlighted = best;
+	return true;
 }
 
 bool AppList::process(InputEvents* event)
 {
 	bool ret = false;
+	int tab = sidebar->curCategory;
 
-	// R is the number of cards per row, let's figure it out based on app card size
-	// and screen size
-	R = 3;
-
-	// touches on the top tab bar belong to the tabs, not to cards scrolled under it
-	if ((event->isTouchDown() || event->isTouchUp())
-		&& (event->touchIn(0, 0, SCREEN_WIDTH, 84) || event->touchIn(0, SCREEN_HEIGHT - 42, SCREEN_WIDTH, 42)))
+	// touches on the tab bar belong to the tabs, not to what is scrolled under it
+	if ((event->isTouchDown() || event->isTouchUp()) && event->touchIn(0, 0, SCREEN_WIDTH, 76))
 		return false;
 
-	// All / Wii U / vWii switch: tap a pill, or cycle with ZL and ZR
-	int pick = -1;
-	if (event->pressed(ZL_BUTTON)) pick = (platform + 2) % 3;
-	if (event->pressed(ZR_BUTTON)) pick = (platform + 1) % 3;
-	for (int i = 0; i < 3; i++)
-		if (event->isTouchDown() && event->touchIn(this->x + 25 + i * 112, this->y + 94, 104, 36))
-			pick = i;
-	if (pick >= 0)
+	if (!keyboard->hidden)
 	{
-		platform = pick;
-		this->y = 0;
-		this->highlighted = -1;
-		update();
-		return true;
+		if (event->pressed(B_BUTTON))
+		{
+			keyboard->hide();
+			return true;
+		}
+		ret |= keyboard->process(event);
+		if (needsUpdate) update();
+		return ret;
 	}
 
-	if (event->pressed(X_BUTTON) && sidebar->curCategory == 0 && featuredAction)
-	{
-		featuredAction();
-		return true;
-	}
-
-	// must be done before keyboard stuff to properly switch modes
 	if (event->isTouchDown())
 	{
-		// remove a highlight if it exists, TODO: handle directly in Grid
-		if (this->highlighted >= 0 && this->highlighted < (int)appCards.size() && appCards[this->highlighted])
-			appCards[this->highlighted]->elasticCounter = NO_HIGHLIGHT;
-
-		// got a touch, so let's enter touchmode
-		this->highlighted = -1;
-		this->touchMode = true;
-	}
-
-	// if we're showing a keyboard, make sure we're not in its bounds
-	// also make sure the children elements exist before trying the keyboard
-	// AND we're actually on the search category
-	// also if we're not in touchmode, always go in here regardless of any button presses (user can only interact with keyboard)
-	bool keyboardIsShowing = sidebar && sidebar->curCategory == TOTAL_CATS - 1 && !keyboard->hidden;
-	if (keyboardIsShowing) {
-		float effectiveScale = keyboard->getEffectiveScale();
-		int scaledWidth = (int)(keyboard->width * effectiveScale);
-		int scaledHeight = (int)(keyboard->height * effectiveScale);
-		
-		if ((event->isTouchDown() && event->touchIn(keyboard->x, keyboard->y, scaledWidth + 305, scaledHeight + 200)) || !touchMode) {
-			// wow I'm surprised this still works with the chesto keyboard
-			ret |= keyboard->process(event);
-			if (event->isKeyDown() && (event->held(Y_BUTTON) || event->held(B_BUTTON)))
-				ret |= ListElement::process(event); // continue processing ONLY if they're pressing Y or B
-			else if (event->noop)
-				ret |= ListElement::process(event); // continue processing if they're not pressing anything
-
-			if (needsUpdate) update();
-			return ret;
+		touchMode = true;
+		highlighted = -1;
+		// tapping the search field brings the keyboard back
+		if (tab == TAB_SEARCH && event->touchIn(32, 152 + this->y, SCREEN_WIDTH - 64, 56))
+		{
+			toggleKeyboard();
+			return true;
 		}
 	}
 
-	int origHighlight = this->highlighted;
-	auto mainDisplay = (MainDisplay*)RootDisplay::mainDisplay;
-
-	// process some joycon input events
-	if (event->isKeyDown())
+	if (event->isKeyDown() && event->held(A_BUTTON | UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON))
 	{
-		if (keyboardIsShowing && !event->held(B_BUTTON))
+		if (touchMode)
 		{
-			// keyboard is showing, but we'r epressing buttons, and we're down here, so set touch mode and get out
 			touchMode = false;
-			if (event->held(Y_BUTTON)) // again, only let a Y through to toggle keyboard (TODO: redo this!)
-				ret |= ListElement::process(event);
-			return true; // short circuit, should be handled by someone else
+			highlighted = 0;
+			this->y = 0;
+			return true;
 		}
-
-		if (event->held(A_BUTTON | B_BUTTON | UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON))
+		if (event->held(A_BUTTON))
 		{
-			auto currentSelected = this->highlighted;
-
-			// if we were in touch mode, draw the cursor in the applist
-			// and reset our position
-			if (this->touchMode)
-			{
-				this->touchMode = false;
-				this->highlighted = 0;
-				this->y = 0;		 // reset scroll TODO: maintain scroll when switching back from touch mode
-				event->keyCode = -1; // we already have the cursor where we want it, no further updates
-				ret |= true;
-			}
-
-			if (event->held(A_BUTTON) && this->highlighted >= 0 && this->highlighted < (int)appCards.size())
-			{
-				appCards[this->highlighted]->action();
-				ret |= true;
-			}
-
-			// touchmode is false, but our highlight value is negative
-			// (do nothing, let sidebar update our highlight value)
-			if (this->highlighted < 0) return false;
-
-			// look up whatever is currently chosen as the highlighted position
-			// and remove its highlight
-			if (this->highlighted < (int)appCards.size() && appCards[this->highlighted])
-				appCards[this->highlighted]->elasticCounter = NO_HIGHLIGHT;
-
-			// stop at the left edge
-			if (this->highlighted % R == 0 && event->held(LEFT_BUTTON))
-				return false;
-
-			// similarly, prevent a RIGHT from wrapping to the next line
-			if (this->highlighted % R == (R - 1) && event->held(RIGHT_BUTTON)) 
-			{
-				return false;
-			}
-
-			// adjust the cursor by 1 for left or right
-			this->highlighted += -1 * (event->held(LEFT_BUTTON)) + (event->held(RIGHT_BUTTON));
-
-			// adjust it by R for up and down
-			this->highlighted += -1 * R * (event->held(UP_BUTTON)) + R * (event->held(DOWN_BUTTON));
-
-			// don't let the cursor go out of bounds
-			if (this->highlighted >= (int)appCards.size()) 
-				this->highlighted = appCards.size() - 1;
-			if (this->highlighted < 0) 
-				this->highlighted = 0;
-
-			if (currentSelected != this->highlighted)
-			{
-				// we moved the cursor, so play a sound
-				mainDisplay->playSFX();
-			}
+			if (highlighted >= 0 && highlighted < (int)focusable.size() && focusable[highlighted]->action)
+				focusable[highlighted]->action();
+			ret = true;
 		}
+		else if (moveFocus(event->held(RIGHT_BUTTON) ? 1 : event->held(LEFT_BUTTON) ? -1 : 0,
+					 event->held(DOWN_BUTTON) ? 1 : event->held(UP_BUTTON) ? -1 : 0))
+		{
+			// scroll so the selected item stays on screen
+			auto item = focusable[highlighted];
+			int view = (tab == TAB_HOME && Ui::stackedHome()) ? SCREEN_HEIGHT * 2 : SCREEN_HEIGHT;
+			int top = item->yAbs - this->y;
+			if (top + item->height + this->y > view - 20) this->y = view - 20 - top - item->height;
+			if (top + this->y < 140) this->y = std::min(0, 140 - top);
+			((MainDisplay*)RootDisplay::mainDisplay)->playSFX();
+			ret = true;
+		}
+		if (needsUpdate) update();
+		return ret;
 	}
 
-	// always check the currently highlighted piece and try to give it a thick border or adjust the screen
-	if (!touchMode && this->highlighted >= 0 && this->highlighted < (int)appCards.size() && appCards[this->highlighted])
+	if (tab == TAB_SEARCH && event->pressed(Y_BUTTON))
 	{
-		// if our highlighted position is large enough, force scroll the screen so that our cursor stays on screen
-		Element* curTile = appCards[this->highlighted];
-
-		// the y-position of the currently highlighted tile, precisely on them screen (accounting for scroll)
-		// this means that if it's < 0 or > SCREEN_HEIGHT then it's not visible
-		int normalizedY = curTile->y + this->y;
-
-		// if we're FAR out of range upwards, speed up the scroll wheel (additive) to get back in range quicker
-		if (normalizedY < -200)
-			event->wheelScroll += 0.3;
-
-		// far out of range, for bottom of screen
-		else if (normalizedY > SCREEN_HEIGHT - curTile->height + 200)
-			event->wheelScroll -= 0.3;
-
-		// if we're slightly out of range above, recenter at the top row slowly
-		else if (normalizedY < -100)
-			event->wheelScroll = 1;
-
-		// special case, scroll when we're on the bottom row of the top of the not-yet-scrolled screen
-		else if (this->y == 0 && normalizedY > SCREEN_HEIGHT - curTile->height)
-			event->wheelScroll -= 0.5;
-
-		// if we're out of range below, recenter at bottom row
-		else if (normalizedY > SCREEN_HEIGHT - curTile->height + 100)
-			event->wheelScroll = -1;
-
-		// if the card is this close to the top, just set it the list offset to 0 to scroll up to the top
-		else if (this->y != 0 && this->highlighted < R)
-			event->wheelScroll = 1;
-
-		if (this->highlighted < (int)appCards.size() && appCards[this->highlighted] && appCards[this->highlighted]->elasticCounter == NO_HIGHLIGHT)
-		{
-			appCards[this->highlighted]->elasticCounter = THICK_HIGHLIGHT;
-			ret |= true;
-		}
+		toggleKeyboard();
+		return true;
 	}
 
-	// highlight was modified, we need to redraw
-	if (origHighlight != this->highlighted)
-		ret |= true;
-
-	// TODO: replace with Grid processing (for real)
 	ret |= ListElement::process(event);
 
-	if (needsUpdate)
-		update();
+	// don't scroll past the end of the page
+	int view = (tab == TAB_HOME && Ui::stackedHome()) ? SCREEN_HEIGHT * 2 : SCREEN_HEIGHT;
+	int lowest = std::min(0, view - contentBottom);
+	if (this->y < lowest) this->y = lowest;
+	if (this->y > 0) this->y = 0;
 
+	if (needsUpdate) update();
 	return ret;
-}
-
-// BlueStore background: a deep blue gradient with slowly rising bubbles
-static void drawBubbles(const CST_Rect& area)
-{
-	auto renderer = RootDisplay::renderer;
-
-	// gradient, drawn as thin horizontal strips from lighter to darker blue
-	for (int y = 0; y < area.h; y += 4)
-	{
-		int fade = area.h - y;
-		CST_SetDrawColorRGBA(renderer, 4 + 10 * fade / area.h, 9 + 39 * fade / area.h, 24 + 74 * fade / area.h, 0xff);
-		CST_Rect strip = { area.x, y, area.w, 4 };
-		CST_FillRect(renderer, &strip);
-	}
-
-	// each bubble: x and y in percent of the area, radius, then rise speed (pixels per second)
-	const int bubbles[][4] = { {8, 82, 60, 16}, {19, 30, 22, 30}, {31, 93, 95, 11}, {44, 58, 16, 34}, {57, 18, 44, 20},
-		{66, 76, 34, 26}, {78, 40, 70, 13}, {90, 90, 48, 18}, {96, 12, 26, 28}, {50, 98, 30, 23} };
-
-	double seconds = CST_GetTicks() / 1000.0;
-	int i = 0;
-	for (auto& b : bubbles)
-	{
-		int radius = b[2];
-		// rise, and come back in from the bottom after leaving the top
-		int travel = area.h + radius * 2;
-		int start = area.h * b[1] / 100 + radius;
-		int y = travel - 1 - std::fmod(travel - 1 - start + seconds * b[3], travel) - radius;
-		// gentle side to side sway
-		int x = area.x + area.w * b[0] / 100 + (int)(std::sin(seconds * 0.6 + i++ * 1.7) * 14);
-
-		// glassy look: a faint fill with a thin bright rim
-		CST_filledCircleRGBA(renderer, x, y, radius, 0x8c, 0xc8, 0xff, 0x0c);
-		CST_roundedRectangleRGBA(renderer, x - radius, y - radius, x + radius, y + radius, radius, 0xbe, 0xdc, 0xff, 0x30);
-	}
 }
 
 void AppList::render(Element* parent)
@@ -462,22 +167,14 @@ void AppList::render(Element* parent)
 	if (this->parent == NULL)
 		this->parent = parent;
 
-	// draw a white background, screen dims wide
-	CST_Rect dimens = { 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT };
-	dimens.x = 0;
-
-	if (parent != NULL)
-	{
-		if (HBAS::ThemeManager::isDarkMode)
-			drawBubbles(dimens);
-		else
-		{
-			CST_SetDrawColor(RootDisplay::renderer, HBAS::ThemeManager::background);
-			CST_FillRect(RootDisplay::renderer, &dimens);
-		}
-	}
-
 	super::render(parent);
+
+	if (!touchMode && keyboard->hidden && highlighted >= 0 && highlighted < (int)focusable.size())
+	{
+		auto item = focusable[highlighted];
+		for (int i = 3; i <= 5; i++)
+			CST_roundedRectangleRGBA(getRenderer(), item->xAbs - i, item->yAbs - i, item->xAbs + item->width + i, item->yAbs + item->height + i, item->cornerRadius + i, 0xff, 0xff, 0xff, 0xff);
+	}
 }
 
 bool AppList::sortCompare(const Package& left, const Package& right)
@@ -524,64 +221,19 @@ bool AppList::sortCompare(const Package& left, const Package& right)
 
 void AppList::finishInitialLoad()
 {
-	for (auto& card : appCards)
-	{
-		card->unhide();
-	}
+	update();
 }
 
-void AppList::update()
+std::vector<Package> AppList::loadPackages(bool searching)
 {
-	if (!get)
-		return;
+	// Home, Library and Settings always cover both consoles
+	bool filtered = sidebar->curCategory == TAB_BROWSE || searching;
+	int want = filtered ? platform : 0;
 
-	auto mainDisplay = (MainDisplay*)RootDisplay::mainDisplay;
-	auto isInitialLoad = (mainDisplay->spinner != nullptr);
-
-	auto effectiveScale = getEffectiveScale();
-
-	auto quitBtn = findElementByTag<Button>(TAG_QUIT_BTN);
-	auto creditsBtn = findElementByTag<Button>(TAG_CREDITS_BTN);
-	auto sortBtn = findElementByTag<Button>(TAG_SORT_BTN);
-	auto keyboardBtn = findElementByTag<Button>(TAG_KEYBOARD_BTN);
-	auto backspaceBtn = findElementByTag<Button>(TAG_BACKSPACE_BTN);
-	auto category = findElementByTag<TextElement>(TAG_CATEGORY_TEXT);
-	auto sortBlurb = findElementByTag<TextElement>(TAG_SORT_BLURB);
-	auto nowPlayingText = findElementByTag<TextElement>(TAG_NOW_PLAYING_TEXT);
-#if defined(MUSIC)
-	auto muteBtn = findElementByTag<Button>(TAG_MUTE_BTN);
-	auto muteIcon = findElementByTag<ImageElement>(TAG_MUTE_ICON);
-	auto unmuteIcon = findElementByTag<ImageElement>(TAG_UNMUTE_ICON);
-	auto nowPlayingIcon = findElementByTag<ImageElement>(TAG_NOW_PLAYING_ICON);
-#endif
-
-#if defined(_3DS) || defined(_3DS_MOCK)
-	R = 3;		  // force 3 app cards at time
-	this->x = 45; // no sidebar
-#endif
-
-	// remove all AppCards using tags
-	elements.erase(
-		std::remove_if(elements.begin(), elements.end(),
-			[](const std::unique_ptr<Element, std::function<void(Element*)>>& elem) {
-				return elem && elem->tag == TAG_APP_CARD;
-			}),
-		elements.end()
-	);
-
-	appCards.clear();
-	featuredAction = nullptr;
-	
-	// the current category value from the sidebar
-	std::string curCategoryValue = sidebar->currentCatValue();
-
-	// all packages TODO: move some of this filtering logic into main get library
-	// if it's a search, do a search query through get rather than using all packages
-	bool searching = curCategoryValue == "_search";
 	std::vector<Package> packages;
-	if (platform != 2)
+	if (want != 2)
 		packages = searching ? get->search(sidebar->searchQuery) : get->list();
-	if (platform != 1)
+	if (want != 1)
 	{
 		vwiiStore().load();
 		for (auto& p : searching ? vwiiStore().get->search(sidebar->searchQuery) : vwiiStore().get->list())
@@ -627,320 +279,297 @@ void AppList::update()
 	else
 		std::sort(packages.begin(), packages.end(), std::bind(&AppList::sortCompare, this, std::placeholders::_1, std::placeholders::_2));
 
-	// BlueStore's own apps come first on the All tab, ahead of the 4TU list
-	auto isOurs = [](const Package& p) {
+	// BlueStore's own apps come first
+	std::stable_partition(packages.begin(), packages.end(), [](const Package& p) {
 		return p.getIconUrl().find("blueshellmods") != std::string::npos;
+	});
+	return packages;
+}
+
+static std::string shortCategory(const Package& p)
+{
+	std::string cat = p.getCategory();
+	if (cat == "emulators") return "emu";
+	if (cat == "utilities") return "tool";
+	if (cat == "games" || cat == "demos") return "game";
+	return cat;
+}
+
+Element* AppList::addPill(Element* parent, const std::string& text, int px, int py, int w, int color, std::function<void()> action)
+{
+	auto button = Ui::pill(parent, text, px, py, w, 52, color, std::move(action));
+	focusable.push_back(button);
+	return button;
+}
+
+void AppList::addCard(Package& package, int px, int py, int w, bool getButton)
+{
+	auto card = createNode<AppCard>(package, this, w, getButton);
+	card->tag = TAG_APP_CARD;
+	card->position(px, py);
+	focusable.push_back(card);
+	if (card->button) focusable.push_back(card->button);
+}
+
+void AppList::buildHome(std::vector<Package>& packages)
+{
+	bool stacked = Ui::stackedHome();
+	int heroHeight = stacked ? 590 : 420;
+	int top = stacked ? SCREEN_HEIGHT + 24 : 100 + heroHeight + 30;
+
+	// the big pick on the left and two smaller ones beside it
+	const char* wanted[] = { "pacmanduels", "our64", "pro2vwii" };
+	for (int slot = 0; slot < 3; slot++)
+		for (auto& package : packages)
+		{
+			if (package.getPackageName() != wanted[slot]) continue;
+			bool big = slot == 0;
+			int w = big ? 810 : 388;
+			int h = big ? heroHeight : (heroHeight - 16) / 2;
+			auto tile = Ui::box(this, big ? 32 : 860, slot == 2 ? 100 + h + 16 : 100, w, h, Ui::CARD, 24);
+			tile->tag = TAG_APP_CARD;
+			appArt(tile, package, 10, 10, w - 20, h - 20);
+			auto shade = Ui::box(tile, 10, h - (big ? 180 : 140), w - 20, big ? 170 : 130, 0x080a12, 14);
+			shade->backgroundOpacity = 0xc0;
+			Ui::label(tile, big ? "App of the day" : appKind(package), 15, &Ui::soft, 30, h - (big ? 168 : 132));
+			auto name = Ui::label(tile, package.getTitle(), big ? 40 : 26, &Ui::white, 30, h - (big ? 146 : 110));
+			Ui::fit(name, package.getTitle(), w - 60);
+
+			auto card = createNode<AppCard>(package, this, w, false);
+			card->tag = TAG_APP_CARD;
+			card->hide(); // holds the package for the buttons below
+			auto get = addPill(tile, package.getStatus() == INSTALLED ? "View" : "Get", 30, h - 68, 96, Ui::BLUE, [card]() {
+				if (card->package->getStatus() == INSTALLED) card->displaySubscreen();
+				else card->download();
+			});
+			get->cornerRadius = 26;
+			addPill(tile, "Details", 140, h - 68, 120, Ui::CHIP, std::bind(&AppCard::displaySubscreen, card));
+			break;
+		}
+
+	auto section = [this](const std::string& title, int sy, std::function<void()> seeAll) {
+		auto heading = Ui::label(this, title, 26, &Ui::white, 32, sy + 8);
+		heading->tag = TAG_APP_CARD;
+		addPill(this, "See all", SCREEN_WIDTH - 152, sy, 120, Ui::CARD, std::move(seeAll))->tag = TAG_APP_CARD;
 	};
-	if (curCategoryValue == "_all")
-		std::stable_partition(packages.begin(), packages.end(), isOurs);
+	auto browse = [this](const std::string& category, int console) {
+		browseCategory = category;
+		platform = console;
+		openTab(TAB_BROWSE);
+	};
+	auto row = [this, &packages](const std::string& category, int ry) {
+		int count = 0;
+		for (auto& package : packages)
+			if (shortCategory(package) == category && count < 4)
+				addCard(package, 32 + count++ * 308, ry, 292, true);
+	};
 
-	std::vector<std::pair<Element*, std::string>> featuredTiles;
+	section("Emulators to try", top, [browse]() { browse("emu", 0); });
+	row("emu", top + 68);
 
-	// platform pills under the tab bar
-	static const char* PLATFORMS[] = { "All", "Wii U", "vWii" };
-	for (int i = 0; i < 3; i++)
+	int categories = top + 68 + 250;
+	section("Browse by category", categories, [browse]() { browse("_all", 0); });
+	const char* names[] = { "Games", "Emulators", "Tools", "vWii" };
+	const char* values[] = { "game", "emu", "tool", "_all" };
+	const int colors[] = { 0x1d4ed8, 0x0c3a85, 0x172554, 0x243f8f };
+	for (int i = 0; i < 4; i++)
 	{
-		static CST_Color lit = { 0x0a, 0x0d, 0x16, 0xff };
-		static CST_Color dim = { 0x8d, 0x96, 0xad, 0xff };
-		auto pill = createNode<Element>();
-		pill->tag = TAG_APP_CARD;
-		pill->position(25 + i * 112, 94);
-		pill->width = 104;
-		pill->height = 36;
-		pill->hasBackground = true;
-		pill->backgroundColor = i == platform ? fromRGB(0xff, 0xff, 0xff) : fromRGB(0x16, 0x1b, 0x29);
-		pill->backgroundOpacity = 0xff;
-		pill->cornerRadius = 18;
-		auto text = pill->createNode<TextElement>(PLATFORMS[i], 17, i == platform ? &lit : &dim);
-		text->position((pill->width - text->width) / 2, (pill->height - text->height) / 2);
+		auto tile = Ui::box(this, 32 + i * 308, categories + 68, 292, 96, colors[i], 20);
+		tile->tag = TAG_APP_CARD;
+		Ui::label(tile, names[i], 22, &Ui::white, 22, 20);
+		tile->touchable = true;
+		std::string value = values[i];
+		tile->action = [browse, value, i]() { browse(value, i == 3 ? 2 : 0); };
+		focusable.push_back(tile);
 	}
 
-	// the Featured apps are all Wii U, so the vWii view goes straight to the list
-	bool showFeatured = curCategoryValue == "_all" && platform != 2;
-	if (showFeatured)
-	{
-		static CST_Color white = { 0xff, 0xff, 0xff, 0xff };
-		static CST_Color soft = { 0xb9, 0xd2, 0xf7, 0xff };
-		int slot = 0;
-		for (auto wanted : { "pacmanduels", "our64", "pro2vwii" })
-		{
-			for (auto& package : packages)
-			{
-				if (package.getPackageName() != wanted) continue;
+	int tools = categories + 68 + 122;
+	section("Handy tools", tools, [browse]() { browse("tool", 0); });
+	row("tool", tools + 68);
+	contentBottom = tools + 68 + 250;
+}
 
-				auto tile = createNode<Element>();
-				tile->tag = TAG_APP_CARD;
-				tile->position(25 + slot * 368, 142);
-				tile->width = 348;
-				tile->height = 250;
-				tile->hasBackground = true;
-				tile->backgroundColor = fromRGB(0x1b, 0x24, 0x3d);
-				tile->backgroundOpacity = 0xff;
-				tile->cornerRadius = 24;
-				tile->touchable = true;
-				featuredTiles.push_back({ tile, wanted });
-
-				auto art = tile->createNode<NetImageElement>(package.getIconUrl().c_str(),
-					[]() { return new ImageElement(RAMFS "res/default.png"); });
-				art->resize(332, 160);
-				art->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
-				art->position(8, 8);
-
-				tile->createNode<TextElement>("Featured", 13, &soft)->position(20, 174);
-				tile->createNode<TextElement>(package.getTitle().c_str(), 26, &white)->position(20, 196);
-				slot++;
-				break;
-			}
-		}
-		if (std::none_of(packages.begin(), packages.end(), isOurs))
-		{
-			auto warn = createNode<TextElement>("BlueStore list did not load", 22, &white);
-			warn->tag = TAG_APP_CARD;
-			warn->position(380, 100);
-		}
-	}
-
-	// add AppCards for the packages belonging to the current category
+void AppList::buildGrid(std::vector<Package>& packages, int top)
+{
+	int count = 0;
+	std::string wanted = sidebar->curCategory == TAB_SEARCH ? "_all" : browseCategory;
 	for (auto& package : packages)
 	{
-		std::string cat = package.getCategory();
-		if (cat == "emulators") cat = "emu";
-		else if (cat == "utilities") cat = "tool";
-		else if (cat == "games" || cat == "demos") cat = "game";
-
-		if (curCategoryValue == "_misc")
-		{
-			// if we're on misc, filter out packages belonging to some category
-			if (std::find(std::begin(sidebar->cat_value), std::end(sidebar->cat_value), package.getCategory()) != std::end(sidebar->cat_value))
-				continue;
-		}
-		else if (curCategoryValue != "_all" && curCategoryValue != "_search")
-		{
-			// if we're in a specific category, filter out package of different categories
-			if (curCategoryValue != cat)
-				continue;
-		}
-
-		if (curCategoryValue == "_all")
-		{
-			// hide themes from all
-			if (package.getCategory() == "theme")
-				continue;
-		}
-
-		// create the AppCard for the package and manually position
-		// TODO: replace with Chesto's Grid
-		auto cardPtr = createNode<AppCard>(package, this);
-		cardPtr->tag = TAG_APP_CARD;
-		cardPtr->index = appCards.size();
-		cardPtr->position(25 + (cardPtr->index % R) * (cardPtr->width + 20), (showFeatured ? 452 : 213) + (cardPtr->height + 20) * (cardPtr->index / R));
-		cardPtr->hidden = isInitialLoad; // if first, load, hide until we finish loading
-		cardPtr->update();
-
-		appCards.push_back(cardPtr);
-
-		//  progress callback every 10 apps to prevent the first load spinner from locking up
-		// (first building of each AppCard is uncached, and has to slowly render textures)
-		if (isInitialLoad && cardPtr->index % 10 == 0) {
-			MainDisplay::updateLoader(NULL, 0.5);
-		}
+		if (wanted == "_all" ? package.getCategory() == "theme" : shortCategory(package) != wanted)
+			continue;
+		addCard(package, 32 + (count % 4) * 308, top + (count / 4) * 244, 292, false);
+		count++;
 	}
-	
-	// each Featured tile opens the same page as its card in the list below
-	for (auto& [tile, name] : featuredTiles)
-		for (auto card : appCards)
-			if (card->package->getPackageName() == name)
+	totalCount = count;
+	contentBottom = top + ((count + 3) / 4) * 244 + 16;
+}
+
+void AppList::buildLibrary(std::vector<Package>& packages)
+{
+	for (int i = 0; i < 2; i++)
+		addPill(this, i ? "Updates" : "Installed", 990 + i * 138, 96, i ? 124 : 130, (i == 1) == showUpdates ? Ui::BLUE : Ui::CHIP, [this, i]() {
+			showUpdates = i == 1;
+			y = 0;
+			needsUpdate = true;
+		})->tag = TAG_APP_CARD;
+
+	int ry = 164;
+	for (auto& package : packages)
+	{
+		int status = package.getStatus();
+		if (showUpdates ? status != UPDATE : status == GET) continue;
+
+		auto rowBox = Ui::box(this, 32, ry, SCREEN_WIDTH - 64, 92, Ui::CARD, 20);
+		rowBox->tag = TAG_APP_CARD;
+		appArt(rowBox, package, 18, 14, 88, 64);
+		auto name = Ui::label(rowBox, package.getTitle(), 20, &Ui::white, 124, 18);
+		Ui::fit(name, package.getTitle(), 700);
+		Ui::label(rowBox, appKind(package) + (status == UPDATE ? " · Update available" : " · Installed"), 15, &Ui::muted, 124, 52);
+
+		auto card = createNode<AppCard>(package, this, 0, false);
+		card->tag = TAG_APP_CARD;
+		card->hide();
+		bool update = status == UPDATE;
+		addPill(rowBox, update ? "Update" : "Open", 950, 20, 110, Ui::BLUE, [this, card, update]() {
+			if (update)
 			{
-				tile->action = card->action;
-				if (!featuredAction) featuredAction = card->action;
+				card->download();
+				return;
 			}
-
-	totalCount = appCards.size();
-
-	// add quit button
-	if (quitBtn) {
-		quitBtn->position(SCREEN_HEIGHT * effectiveScale + 260 * hideSidebar, 100);
-
-#if defined(_3DS) || defined(_3DS_MOCK)
-		quitBtn->position(SCREEN_WIDTH - quitBtn->width - 5, 20);
-#else
-		// the footer shows these controls, so the old boxy buttons stay out of sight
-		// (their controller shortcuts still work while hidden)
-		quitBtn->hide();
-#endif
+			auto details = std::make_unique<AppDetails>(*card->package, this, card);
+			auto ptr = details.get();
+			RootDisplay::pushScreen(std::move(details));
+			ptr->launch();
+		});
+		addPill(rowBox, "Remove", 1078, 20, 120, Ui::CHIP, [this, card]() {
+			auto details = std::make_unique<AppDetails>(*card->package, this, card);
+			auto ptr = details.get();
+			RootDisplay::pushScreen(std::move(details));
+			ptr->removePackage();
+		});
+		ry += 106;
 	}
+	if (ry == 164)
+		Ui::label(this, showUpdates ? "Everything is up to date." : "Nothing installed yet. Find apps in Browse.", 20, &Ui::muted, 32, 180)->tag = TAG_APP_CARD;
+	contentBottom = ry + 16;
+}
 
-	// update the view for the current category
-	// TODO: don't manage their individual visibility, instead have the Screen manage it during rebuildUI
-	if (curCategoryValue == "_search")
-	{
-		// add the keyboard
-		if (keyboardBtn && quitBtn) {
-			keyboardBtn->position(quitBtn->x - 20 - keyboardBtn->width, quitBtn->y);
-			keyboardBtn->unhide();
-		}
-#if defined(__WIIU__)
-		keyboard->hide(); // Y opens the console's own keyboard instead
-#else
-		keyboard->position(240, 417);
-		keyboard->unhide();
-		keyboard->moveToFront();
-#endif
+void AppList::buildSettings()
+{
+	int ry = 164;
+	auto setting = [this, &ry](const std::string& title, const std::string& info, const std::string& action, std::function<void()> run) {
+		auto rowBox = Ui::box(this, 32, ry, SCREEN_WIDTH - 64, 92, Ui::CARD, 20);
+		rowBox->tag = TAG_APP_CARD;
+		Ui::label(rowBox, title, 20, &Ui::white, 22, 18);
+		Ui::label(rowBox, info, 15, &Ui::muted, 22, 52);
+		if (run) addPill(rowBox, action, 1078, 20, 120, Ui::CHIP, std::move(run));
+		ry += 106;
+	};
 
-		// category text
-		if (category) {
-			category->position(20, 150);
-			category->setText(std::string(i18n("listing.search") + " \"") + sidebar->searchQuery + "\"");
-			category->update();
-			category->unhide();
-		}
+	std::string lists;
+	for (auto& repo : get->getRepos())
+		if (repo->isEnabled())
+			lists += (lists.empty() ? "" : ", ") + repo->getName();
+	setting("App lists", lists, "", nullptr);
 
-		if (backspaceBtn && keyboardBtn && quitBtn) {
-			backspaceBtn->position(keyboardBtn->x - 20 - backspaceBtn->width, quitBtn->y);
-			backspaceBtn->unhide();
-		}
-
-		if (creditsBtn) creditsBtn->hide();
-		if (sortBtn) sortBtn->hide();
-		if (sortBlurb) sortBlurb->hide();
+	setting("Home screen layout", "Stacked: featured apps on the TV, the rest on the GamePad", Ui::stackedHome() ? "Stacked" : "Single", [this]() {
+		Ui::toggleStackedHome();
+		needsUpdate = true;
+	});
 #if defined(MUSIC)
-		if (muteBtn) muteBtn->hide();
-		if (muteIcon) muteIcon->hide();
-		if (unmuteIcon) unmuteIcon->hide();
+	setting("Music", "Background music in the store", Mix_PausedMusic() ? "Off" : "On", [this]() {
+		RootDisplay::deferAction([this]() { toggleAudio(); });
+	});
 #endif
-	}
-	else
-	{
-		if (keyboardBtn) keyboardBtn->hide();
-		keyboard->hide();
-		if (backspaceBtn) backspaceBtn->hide();
+	setting("Language and display", "Language, resolution and accent colour", "Change", []() {
+		RootDisplay::pushScreen(std::make_unique<SettingsScreen>());
+	});
+	setting("About BlueStore", "Credits and version", "View", [this]() {
+		RootDisplay::pushScreen(std::make_unique<AboutScreen>(get));
+	});
+	contentBottom = ry + 16;
+}
 
-		// add additional buttons
-		if (creditsBtn && quitBtn) {
-			creditsBtn->position(quitBtn->x - 20 - creditsBtn->width, quitBtn->y);
-			creditsBtn->unhide();
-		}
-		if (sortBtn && quitBtn) {
-			sortBtn->hide();
-		}
-
-#if defined(MUSIC)
-		auto rootDisplay = RootDisplay::mainDisplay;
-
-		if (rootDisplay->music)
-		{
-			if (muteBtn && sortBtn && quitBtn) {
-				muteBtn->position(sortBtn->x - 20 - muteBtn->width, quitBtn->y);
-				muteBtn->unhide();
-			}
-			// reposition quit now that mute button is there
-			if (muteIcon && sortBtn && quitBtn) {
-				muteIcon->position(sortBtn->x - 35 - muteIcon->width, quitBtn->y + 5);
-			}
-			if (unmuteIcon && sortBtn && quitBtn && muteIcon) {
-				unmuteIcon->position(sortBtn->x - 35 - muteIcon->width, quitBtn->y + 5);
-			}
-			if (muteIcon && unmuteIcon) {
-				if (Mix_PausedMusic())
-				{
-					muteIcon->unhide();
-					unmuteIcon->hide();
-				}
-				else
-				{
-					muteIcon->hide();
-					unmuteIcon->unhide();
-				}
-			}
-		}
-		else
-		{
-			if (muteBtn) muteBtn->hide();
-			if (muteIcon) muteIcon->hide();
-			if (unmuteIcon) unmuteIcon->hide();
-		}
-#endif
-
-		// category text
-		if (category) {
-						category->position(25, showFeatured ? 402 : 150);
-			category->setText(sidebar->currentCatName());
-			category->setSize(24);
-			category->update();
-			category->unhide();
-		}
-
-		// add the search type next to the category in a gray font
-		if (sortBlurb && category) {
-			sortBlurb->position(category->x + category->width + 15, category->y + 9);
-			sortBlurb->setText(i18n(sortingDescriptions[sortMode]).c_str());
-			sortBlurb->update();
-			sortBlurb->unhide();
-		}
-	}
-
-	if (nowPlayingText && quitBtn) {
-		nowPlayingText->position((quitBtn->width + quitBtn->x) - nowPlayingText->width, 20);
-	}
-
-	auto rootDisplay = RootDisplay::mainDisplay;
-
-#if defined(MUSIC)
-	if (rootDisplay->music)
-	{
-		if (!Mix_PausedMusic())
-		{
-			// music is playing, get the title and artist
-			if (this->musicInfo.size() == 0)
-				this->musicInfo = CST_GetMusicInfo(rootDisplay->music);
-			// musicInfo[0] = title, [1] = artist, [2] = album 
-
-// now playing icon, and position
-#if !defined(DEBUG_BUILD)
-			if (nowPlayingText) {
-				nowPlayingText->setText(
-					std::string("") + title + ((artist != std::string("")) ? (std::string(" " + i18n("listing.by") + " ") + artist) : "") + ((album != std::string("")) ? (std::string(" - ") + album) : ""));
-			}
-#endif
-			if (nowPlayingIcon) nowPlayingIcon->unhide();
-		}
-		else
-		{
-// no music playing, stop showing music name
-#if !defined(DEBUG_BUILD)
-			if (nowPlayingText) nowPlayingText->setText(" ");
-#endif
-			if (nowPlayingIcon) nowPlayingIcon->hide();
-		}
-	}
-	else
-	{
-		if (nowPlayingIcon) nowPlayingIcon->hide();
-	}
-
-	if (nowPlayingText) {
-		nowPlayingText->setColor(HBAS::ThemeManager::textPrimary);
-		nowPlayingText->update();
-		if (quitBtn) {
-			nowPlayingText->position((quitBtn->width + quitBtn->x) - nowPlayingText->width, 20); // TODO: copypasta position
-		}
-	}
-	if (nowPlayingIcon && nowPlayingText) {
-		nowPlayingIcon->position(nowPlayingText->x - 30, 20);
-	}
-
-	// now playing text (or applet warning)
-	if (nowPlayingText) nowPlayingText->unhide();
-#endif
-
+void AppList::update()
+{
 	needsUpdate = false;
+	if (!get)
+		return;
+
+	// remove everything the last tab built
+	elements.erase(
+		std::remove_if(elements.begin(), elements.end(),
+			[](const std::unique_ptr<Element, std::function<void(Element*)>>& elem) {
+				return elem && elem->tag == TAG_APP_CARD;
+			}),
+		elements.end());
+	focusable.clear();
+	contentBottom = SCREEN_HEIGHT;
+
+	// still on the splash screen
+	if (((MainDisplay*)RootDisplay::mainDisplay)->spinner)
+		return;
+
+	int tab = sidebar->curCategory;
+	if (tab != TAB_HOME)
+	{
+		auto title = Ui::label(this, sidebar->currentCatName(), 34, &Ui::white, 32, 98);
+		title->tag = TAG_APP_CARD;
+	}
+	if (tab == TAB_SETTINGS)
+	{
+		buildSettings();
+		return;
+	}
+
+	auto packages = loadPackages(tab == TAB_SEARCH);
+	if (tab == TAB_HOME)
+		buildHome(packages);
+	else if (tab == TAB_LIBRARY)
+		buildLibrary(packages);
+	else
+	{
+		int platformY = tab == TAB_SEARCH ? 220 : 96;
+		int platformX = tab == TAB_SEARCH ? 32 : 950;
+		const char* consoles[] = { "All", "Wii U", "vWii" };
+		for (int i = 0; i < 3; i++)
+			addPill(this, consoles[i], platformX + i * 100, platformY, 90, i == platform ? Ui::BLUE : Ui::CHIP, [this, i]() {
+				platform = i;
+				y = 0;
+				needsUpdate = true;
+			})->tag = TAG_APP_CARD;
+
+		if (tab == TAB_BROWSE)
+		{
+			const char* names[] = { "Everything", "Games", "Emulators", "Tools", "Media", "Mods" };
+			const char* values[] = { "_all", "game", "emu", "tool", "media", "mod" };
+			for (int i = 0; i < 6; i++)
+			{
+				std::string value = values[i];
+				addPill(this, names[i], 32 + i * 142, 162, 130, value == browseCategory ? Ui::BLUE : Ui::CHIP, [this, value]() {
+					browseCategory = value;
+					y = 0;
+					needsUpdate = true;
+				})->tag = TAG_APP_CARD;
+			}
+			buildGrid(packages, 232);
+		}
+		else
+		{
+			auto field = Ui::box(this, 32, 152, SCREEN_WIDTH - 64, 56, Ui::CARD, 28);
+			field->tag = TAG_APP_CARD;
+			field->touchable = true;
+			field->action = std::bind(&AppList::toggleKeyboard, this);
+			focusable.insert(focusable.begin(), field);
+			bool empty = sidebar->searchQuery.empty();
+			Ui::label(field, empty ? "Tap or press A to type" : sidebar->searchQuery, 20, empty ? &Ui::muted : &Ui::white, 24, 15);
+			buildGrid(packages, 290);
+		}
+	}
 }
 
 void AppList::reorient()
 {
-	// remove a highilight if it exists (TODO: extract method, we use this everywehre)
-	if (this->highlighted >= 0 && (size_t)this->highlighted < appCards.size() && appCards[this->highlighted])
-		appCards[this->highlighted]->elasticCounter = NO_HIGHLIGHT;
 }
 
 void AppList::keyboardInputCallback()
@@ -996,33 +625,22 @@ void AppList::toggleAudio()
 
 void AppList::toggleKeyboard()
 {
-	// Y also means Sort, so only open the keyboard on the Search tab
-	if (sidebar->currentCatValue() != "_search")
+	if (sidebar->curCategory != TAB_SEARCH)
 		return;
 
 #if defined(__WIIU__)
+	// the console's own keyboard
 	sidebar->searchQuery = "";
 	y = 0;
-	update();
+	needsUpdate = true;
 	wiiuTyping = SDL_GetTicks();
 	SDL_StartTextInput();
-	return;
-#endif
-
-	reorient();
+#else
+	keyboard->position(240, 417);
 	keyboard->hidden = !keyboard->hidden;
-
-	// if it's hidden now, make sure we release our highlight
-	if (keyboard->hidden)
-	{
-		sidebar->highlighted = -1;
-		highlighted = 0;
-	} else {
-		// not hidden, so bring it to the front
-		keyboard->moveToFront();
-	}
-
+	if (!keyboard->hidden) keyboard->moveToFront();
 	needsRedraw = true;
+#endif
 }
 
 void AppList::launchSettings()

@@ -1,4 +1,6 @@
 #include "ProgressScreen.hpp"
+#include "AppCard.hpp"
+#include "Ui.hpp"
 #include "../libs/chesto/src/Constraint.hpp"
 
 using namespace Chesto;
@@ -13,58 +15,47 @@ void ProgressScreen::rebuildUI()
 {
 	removeAll();
 
-	// add semi-transparent overlay background
-	auto overlay = createNode<Element>();
-	overlay->width = SCREEN_WIDTH;
-	overlay->height = SCREEN_HEIGHT;
-	overlay->backgroundColor = fromRGB(0, 0, 0);
-	overlay->backgroundOpacity = 0x90;
-	overlay->cornerRadius = 1; // forces transparency
-	overlay->hasBackground = true;
-	overlay->isAbsolute = true;
+	auto art = Ui::box(this, 540, 196, 200, 200, Ui::NAVY, 20);
+	appArt(art, *package, 10, 10, 180, 180);
 
-	// Title, operation, package name
-	std::string titleText = operation + " " + package->getTitle();
-	auto titleElement = createNode<TextElement>(titleText.c_str(), 30);
-	titleElement->constrain(ALIGN_CENTER_HORIZONTAL, 0);
-	titleElement->position(0, SCREEN_HEIGHT / 2 - 100);
+	auto title = Ui::label(this, operation + " " + package->getTitle(), 32, &Ui::white, 0, 418);
+	title->position((SCREEN_WIDTH - title->width) / 2, 418);
 
-	auto progressContainer = createNode<Element>();
-	progressContainer->width = 600;
-	progressContainer->height = 30;
-	progressContainer->constrain(ALIGN_CENTER_BOTH);
-	
-	// Progress bar
-	progressBar = progressContainer->createNode<ProgressBar>();
-	progressBar->width = 600;
-	progressBar->height = 30;
+	progressBar = createNode<ProgressBar>();
+	progressBar->width = 560;
+	progressBar->height = 14;
+	progressBar->position(360, 478);
 	progressBar->percent = progress;
 
-	// Status text
-	statusLabel = createNode<TextElement>(statusText.c_str(), 20);
-	statusLabel->constrain(ALIGN_CENTER_HORIZONTAL, 0);
-	statusLabel->position(0, SCREEN_HEIGHT / 2 + 50);
-	
-	// Cancel button at the bottom
-	auto cancelBtn = createNode<Button>("Cancel", B_BUTTON, false, 18);
-	cancelButton = cancelBtn;
-	cancelButton->width = 200;
-	cancelButton->height = 50;
-	cancelButton->constrain(ALIGN_CENTER_HORIZONTAL, 0);
-	cancelButton->position(0, SCREEN_HEIGHT / 2 + 120);
-	cancelButton->action = [this]() {
-		if (cancelCallback) {
-			cancelCallback();
-		}
+	statusLabel = Ui::label(this, "0% · Keep your console on", 18, &Ui::muted, 0, 512);
+	statusLabel->position((SCREEN_WIDTH - statusLabel->width) / 2, 512);
+
+	auto cancel = [this]() {
+		if (!cancelButton || cancelButton->hidden) return;
+		if (cancelCallback) cancelCallback();
 		// only pops ProgressScreen, not AppDetails
 		RootDisplay::popScreen();
 	};
+	auto shortcut = createNode<Button>(" ", B_BUTTON, true, 10);
+	shortcut->position(-500, -500);
+	shortcut->action = cancel;
+	cancelButton = shortcut;
+	cancelPill = Ui::pill(this, "Cancel", 590, 552, 100, 50, Ui::CHIP, cancel);
+}
+
+void ProgressScreen::render(Element* parent)
+{
+	if (this->parent == NULL)
+		this->parent = parent;
+	Ui::drawBackdrop();
+	super::render(parent);
 }
 
 void ProgressScreen::hideCancelButton()
 {
 	if (cancelButton) {
 		cancelButton->hidden = true;
+		cancelPill->hidden = true;
 	}
 }
 
@@ -84,8 +75,10 @@ void ProgressScreen::updateProgress(double percent, std::string status)
 	if (progressBar) {
 		progressBar->percent = progress;
 	}
-	if (statusLabel && !statusText.empty()) {
-		statusLabel->setText(statusText);
+	if (statusLabel) {
+		std::string text = std::to_string((int)(progress * 100)) + "% · " + (statusText.empty() ? "Keep your console on" : statusText);
+		statusLabel->setText(text);
 		statusLabel->update();
+		statusLabel->position((SCREEN_WIDTH - statusLabel->width) / 2, 512);
 	}
 }

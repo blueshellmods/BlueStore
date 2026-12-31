@@ -5,9 +5,7 @@
 #include "../libs/get/src/Package.hpp"
 
 #include "../libs/chesto/src/RootDisplay.hpp"
-#include "../libs/chesto/src/ImageElement.hpp"
 #include "../libs/chesto/src/NetImageElement.hpp"
-#include "../libs/chesto/src/TextElement.hpp"
 
 using namespace Chesto;
 
@@ -16,32 +14,20 @@ class AppList;
 class AppCard : public Element
 {
 public:
-	AppCard(Package& package, AppList* list = nullptr);
-	~AppCard();
-	void update();
+	// home cards have a Get button, the others show name and platform
+	AppCard(Package& package, AppList* list, int width, bool getButton);
+	bool process(InputEvents* event) override;
 	void render(Element* parent) override;
 	void displaySubscreen();
+	// opens the details page and starts the download straight away
+	void download();
 
 	std::shared_ptr<Package> package;
 	AppList* list;
-
-	// the number of which package this is in the list
-	int index;
-
-	// app icon
-	NetImageElement* icon;
-
-private:
-	static CST_Color gray, black;
-
-	// app name
-	TextElement* appname;
-	// author
-	TextElement* author;
-	// Get / Update / Installed tag
-	Element* pill;
-
-	static void fitText(TextElement* element, std::string text, int maxWidth);
+	Element* button = nullptr;
 };
+
+NetImageElement* appArt(Element* parent, const Package& package, int x, int y, int w, int h);
+std::string appKind(const Package& package);
 
 #endif

@@ -17,6 +17,7 @@ class ProgressScreen : public Screen
 public:
 	ProgressScreen(std::shared_ptr<Package> pkg, std::string operation, double partialDownloadPercent = 0.0);
 	void rebuildUI() override;
+	void render(Element* parent) override;
 	
 	void updateProgress(double percent, std::string status = "");
 	
@@ -36,6 +37,7 @@ private:
 	ProgressBar* progressBar = nullptr;
 	TextElement* statusLabel = nullptr;
 	Button* cancelButton = nullptr;
+	Element* cancelPill = nullptr;
 	
 	std::function<void()> cancelCallback;
 };

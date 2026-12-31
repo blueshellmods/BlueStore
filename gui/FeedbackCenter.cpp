@@ -1,3 +1,4 @@
+#include "Ui.hpp"
 #include "FeedbackCenter.hpp"
 #include "ThemeManager.hpp"
 #include "Feedback.hpp"
@@ -201,11 +202,6 @@ void FeedbackCenter::render(Element* parent)
 	if (this->parent == NULL)
 		this->parent = parent;
 
-	// draw a white background, width of the screen
-	CST_Rect dimens = { 0, 85, SCREEN_WIDTH, SCREEN_HEIGHT };
-
-	CST_SetDrawColor(RootDisplay::renderer, HBAS::ThemeManager::background);
-	CST_FillRect(RootDisplay::renderer, &dimens);
-
+	Ui::drawBackdrop();
 	super::render(parent);
 }

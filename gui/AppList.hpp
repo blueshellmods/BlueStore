@@ -66,10 +66,11 @@ public:
 	bool hideSidebar = true;
 	GlassKeyboard* keyboard;
 
-	// opens the app shown in the Featured banner
-	std::function<void()> featuredAction;
+	void openTab(int tab);
+	void rebuildUI();
 
-	void rebuildUI(); // common method for managing non-appcard elements
+	std::string browseCategory = "_all";
+	bool showUpdates = false; // which half of the Library is open
 
 private:
 	bool sortCompare(const Package& left, const Package& right);
@@ -77,51 +78,20 @@ private:
 
 	void keyboardInputCallback();
 
-	enum UIElementTag {
-		TAG_APP_CARD = 1,      // AppCards get this tag
-		TAG_QUIT_BTN = 1000,
-		TAG_CREDITS_BTN,
-		TAG_SORT_BTN,
-		TAG_KEYBOARD_BTN,
-		TAG_BACKSPACE_BTN,
-		TAG_CATEGORY_TEXT,
-		TAG_SORT_BLURB,
-		TAG_NOW_PLAYING_TEXT,
-		TAG_MUTE_BTN,
-		TAG_MUTE_ICON,
-		TAG_UNMUTE_ICON,
-		TAG_NOW_PLAYING_ICON
-	};
+	enum { TAG_APP_CARD = 1 }; // everything rebuilt on each update
 
-	template<typename T>
-	T* findElementByTag(int tag) {
-		for (auto& elem : elements) {
-			if (elem->tag == tag) {
-				return dynamic_cast<T*>(elem.get());
-			}
-		}
-		return nullptr;
-	}
+	std::vector<Package> loadPackages(bool searching);
+	void buildHome(std::vector<Package>& packages);
+	void buildGrid(std::vector<Package>& packages, int top);
+	void buildLibrary(std::vector<Package>& packages);
+	void buildSettings();
+	Element* addPill(Element* parent, const std::string& text, int x, int y, int w, int color, std::function<void()> action);
+	void addCard(Package& package, int x, int y, int w, bool getButton);
+	bool moveFocus(int dx, int dy);
 
-#if defined(MUSIC)
-	std::vector<std::string> musicInfo;
-#endif
+	// everything the controller can select on the current tab
+	std::vector<Element*> focusable;
+	int contentBottom = 0;
 
-	// list of all the app cards
-	std::vector<AppCard*> appCards;
-
-	// list of pointers to the cards that are currently being shown
-	std::vector<AppCard*> visibleAppCards;
-
-	// int selected = -1;
-	// int targetY = 0;
-	// int draggingY = 0;
-	// bool isDragging = false;
-	// int momentumY = 0;
-	// bool isDark = false;
-
-	// used for sorting
 	static std::string sortingDescriptions[TOTAL_SORTS];
-	static CST_Color red;
-	static CST_Color lighterRed;
 };

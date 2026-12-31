@@ -73,6 +73,7 @@ public:
 	ImageElement* spinner = nullptr;
 
 	void playSFX();
+	bool stackedActive();
 
 #if defined(MUSIC)
 	Mix_Chunk* click_sfx;

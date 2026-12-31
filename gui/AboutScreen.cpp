@@ -1,3 +1,4 @@
+#include "Ui.hpp"
 #include <sstream>
 
 #include "../libs/get/src/Get.hpp"
@@ -260,12 +261,7 @@ void AboutScreen::render(Element* parent)
 	if (this->parent == NULL)
 		this->parent = parent;
 
-	// draw a white background, width of the screen
-	CST_Rect dimens = { 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT };
-
-	CST_SetDrawColor(RootDisplay::renderer, HBAS::ThemeManager::background);
-	CST_FillRect(RootDisplay::renderer, &dimens);
-
+	Ui::drawBackdrop();
 	super::render(parent);
 }
 
