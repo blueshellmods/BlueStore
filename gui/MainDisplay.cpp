@@ -248,11 +248,39 @@ void MainDisplay::render(Element* parent)
 		renderedSplash = true;
 
 	renderBackground(true);
+
+	// faint dot grid behind everything
+	static std::vector<SDL_Rect> dots;
+	if (dots.empty())
+		for (int y = 8; y < SCREEN_HEIGHT; y += 16)
+			for (int x = 8; x < SCREEN_WIDTH; x += 16)
+				dots.push_back({ x, y, 2, 2 });
+	SDL_SetRenderDrawColor(renderer, 0x2a, 0x30, 0x45, 0xff);
+	SDL_RenderFillRects(renderer, dots.data(), (int)dots.size());
+
 	RootDisplay::render(parent);
 }
 
 bool MainDisplay::process(InputEvents* event)
 {
+#if defined(__WIIU__)
+	// while the system keyboard is up, the store ignores everything else
+	if (appList && appList->wiiuTyping)
+	{
+		bool typed = event->type == SDL_TEXTINPUT;
+		if (typed)
+		{
+			appList->sidebar->searchQuery = event->event.text.text;
+			appList->update();
+		}
+		if (typed || (SDL_GetTicks() - appList->wiiuTyping > 1000 && !SDL_IsScreenKeyboardShown(window)))
+		{
+			SDL_StopTextInput();
+			appList->wiiuTyping = 0;
+		}
+		return true; // keeps redrawing so the keyboard animates
+	}
+#endif
 	if (!hasScreens() && showingSplash && renderedSplash && event->noop)
 	{
 		showingSplash = false;

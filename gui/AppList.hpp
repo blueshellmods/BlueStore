@@ -29,6 +29,9 @@ using namespace Chesto;
 class AppList : public ListElement
 {
 public:
+	// when the system keyboard was opened, 0 while it is closed
+	unsigned int wiiuTyping = 0;
+
 	// 0 = All, 1 = Wii U, 2 = vWii
 	int platform = 0;
 

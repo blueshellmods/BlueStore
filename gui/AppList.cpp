@@ -634,6 +634,8 @@ void AppList::update()
 	if (curCategoryValue == "_all")
 		std::stable_partition(packages.begin(), packages.end(), isOurs);
 
+	std::vector<std::pair<Element*, std::string>> featuredTiles;
+
 	// platform pills under the tab bar
 	static const char* PLATFORMS[] = { "All", "Wii U", "vWii" };
 	for (int i = 0; i < 3; i++)
@@ -666,8 +668,6 @@ void AppList::update()
 			{
 				if (package.getPackageName() != wanted) continue;
 
-				// an off-screen card supplies the "open details" action
-				AppCard opener(package, this);
 				auto tile = createNode<Element>();
 				tile->tag = TAG_APP_CARD;
 				tile->position(25 + slot * 368, 142);
@@ -678,8 +678,7 @@ void AppList::update()
 				tile->backgroundOpacity = 0xff;
 				tile->cornerRadius = 24;
 				tile->touchable = true;
-				tile->action = opener.action;
-				if (slot == 0) featuredAction = opener.action;
+				featuredTiles.push_back({ tile, wanted });
 
 				auto art = tile->createNode<NetImageElement>(package.getIconUrl().c_str(),
 					[]() { return new ImageElement(RAMFS "res/default.png"); });
@@ -747,6 +746,15 @@ void AppList::update()
 		}
 	}
 	
+	// each Featured tile opens the same page as its card in the list below
+	for (auto& [tile, name] : featuredTiles)
+		for (auto card : appCards)
+			if (card->package->getPackageName() == name)
+			{
+				tile->action = card->action;
+				if (!featuredAction) featuredAction = card->action;
+			}
+
 	totalCount = appCards.size();
 
 	// add quit button
@@ -771,10 +779,13 @@ void AppList::update()
 			keyboardBtn->position(quitBtn->x - 20 - keyboardBtn->width, quitBtn->y);
 			keyboardBtn->unhide();
 		}
+#if defined(__WIIU__)
+		keyboard->hide(); // Y opens the console's own keyboard instead
+#else
 		keyboard->position(240, 417);
 		keyboard->unhide();
-		
 		keyboard->moveToFront();
+#endif
 
 		// category text
 		if (category) {
@@ -988,6 +999,15 @@ void AppList::toggleKeyboard()
 	// Y also means Sort, so only open the keyboard on the Search tab
 	if (sidebar->currentCatValue() != "_search")
 		return;
+
+#if defined(__WIIU__)
+	sidebar->searchQuery = "";
+	y = 0;
+	update();
+	wiiuTyping = SDL_GetTicks();
+	SDL_StartTextInput();
+	return;
+#endif
 
 	reorient();
 	keyboard->hidden = !keyboard->hidden;
