@@ -11,12 +11,12 @@ class AppList;
 #endif
 
 #if defined(USE_OSC_BRANDING)
-#define TOTAL_CATS 5
+#define TOTAL_CATS 6
 #else
-#define TOTAL_CATS 5
+#define TOTAL_CATS 6
 #endif
 
-enum { TAB_HOME, TAB_BROWSE, TAB_SEARCH, TAB_LIBRARY, TAB_SETTINGS };
+enum { TAB_HOME, TAB_BROWSE, TAB_MODS, TAB_SEARCH, TAB_LIBRARY, TAB_SETTINGS };
 #pragma once
 
 class Sidebar : public ListElement

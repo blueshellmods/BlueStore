@@ -26,6 +26,8 @@ using namespace Chesto;
 
 #define PANE_WIDTH SCREEN_HEIGHT
 
+#include "Mods.hpp"
+
 class AppList : public ListElement
 {
 public:
@@ -74,6 +76,10 @@ public:
 	void rebuildUI();
 
 	std::string browseCategory = "_all";
+	void buildMods();
+	std::vector<Mods::Mod> mods;
+	bool modsLoaded = false;
+	std::string modGame = "", modMessage = "";
 	std::string featured = "pacmanduels"; // app in the Home showcase
 	bool showUpdates = false; // which half of the Library is open
 

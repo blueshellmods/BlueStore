@@ -2,8 +2,8 @@
 #include "Ui.hpp"
 #include <ctime>
 
-static const char* TAB_NAMES[TOTAL_CATS] = { "Home", "Browse", "Search", "Library", "Settings" };
-#define TAB_X(i) (340 + (i) * 126)
+static const char* TAB_NAMES[TOTAL_CATS] = { "Home", "Browse", "Mods", "Search", "Library", "Settings" };
+#define TAB_X(i) (280 + (i) * 126)
 
 Sidebar::Sidebar()
 	: ListElement()
@@ -92,6 +92,6 @@ std::string Sidebar::currentCatName()
 
 std::string Sidebar::currentCatValue()
 {
-	const char* values[TOTAL_CATS] = { "_all", "_browse", "_search", "_library", "_settings" };
+	const char* values[TOTAL_CATS] = { "_all", "_browse", "_mods", "_search", "_library", "_settings" };
 	return values[curCategory];
 }

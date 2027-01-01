@@ -560,6 +560,84 @@ void AppList::buildLibrary(std::vector<Package>& packages)
 	contentBottom = ry + 16;
 }
 
+void AppList::buildMods()
+{
+	if (!modsLoaded) modsLoaded = Mods::load(mods);
+
+	const char* keys[] = { "", "nsmbu", "mk8", "splatoon", "sm3dw" };
+	const char* labels[] = { "All games", "NSMBU", "Mario Kart 8", "Splatoon", "3D World" };
+	for (int i = 0; i < 5; i++)
+	{
+		std::string key = keys[i];
+		addPill(this, labels[i], 32 + i * 182, 152, 170, key == modGame ? Ui::BLUE : Ui::CHIP, [this, key]() {
+			modGame = key;
+			y = 0;
+			needsUpdate = true;
+		})->tag = TAG_APP_CARD;
+	}
+	std::string note = !modMessage.empty() ? modMessage
+		: !modsLoaded ? "Couldn't load mods. Check your connection, then reopen this tab."
+		: "Mods need SDCafiine. Your game's region is picked for you.";
+	Ui::label(this, note, 18, &Ui::muted, 32, 218)->tag = TAG_APP_CARD;
+
+	int regions[8];
+	int count = 0;
+	for (auto& g : Mods::GAMES)
+		regions[&g - Mods::GAMES] = Mods::detectRegion(g);
+	for (auto& mod : mods)
+	{
+		if (!modGame.empty() && mod.game != modGame) continue;
+		int region = regions[Mods::findGame(mod.game) - Mods::GAMES];
+		bool have = Mods::installed(mod);
+
+		auto card = Ui::box(this, 32 + (count % 4) * 308, 256 + (count / 4) * 306, 292, 290, Ui::CARD, 20);
+		card->tag = TAG_APP_CARD;
+		auto art = card->createNode<NetImageElement>(mod.icon.c_str(),
+			[]() { return new ImageElement(RAMFS "res/default.png"); });
+		art->resize(268, 150);
+		art->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
+		art->position(12, 12);
+		auto name = Ui::label(card, mod.title, 18, &Ui::white, 14, 170);
+		Ui::fit(name, mod.title, 264);
+		std::string sub = mod.gameName + (region < 0 ? "" : std::string(" \u00b7 ") + Mods::REGIONS[region]);
+		auto info = Ui::label(card, sub, 14, &Ui::muted, 14, 196);
+		Ui::fit(info, sub, 264);
+
+		std::string action = have ? "Remove" : region < 0 ? "Game not found" : "Install";
+		Mods::Mod copy = mod;
+		addPill(card, action, 12, 226, 268, have ? Ui::CHIP : Ui::BLUE, [this, copy, have, region]() {
+			if (have)
+				modMessage = Mods::remove(copy);
+			else if (region < 0)
+				modMessage = "Install " + copy.gameName + " (or insert its disc) first.";
+			else
+			{
+				// two mods for one game can replace the same files
+				for (auto& other : mods)
+					if (other.game == copy.game && Mods::installed(other))
+					{
+						modMessage = "Remove " + other.title + " first: one mod per game.";
+						needsUpdate = true;
+						return;
+					}
+				modMessage = "Downloading " + copy.title + "... please wait.";
+				needsUpdate = true;
+				RootDisplay::deferAction([this, copy, region]() {
+					RootDisplay::mainDisplay->render(NULL);
+					modMessage = Mods::install(copy, region);
+					needsUpdate = true;
+				});
+				return;
+			}
+			needsUpdate = true;
+		});
+		count++;
+	}
+	if (modsLoaded && count == 0)
+		Ui::label(this, "No mods for this game yet.", 20, &Ui::muted, 32, 270)->tag = TAG_APP_CARD;
+	contentBottom = 256 + ((count + 3) / 4) * 306 + 16;
+}
+
 void AppList::buildSettings()
 {
 	int ry = 164;
@@ -633,6 +711,12 @@ void AppList::update()
 	if (tab == TAB_SETTINGS)
 	{
 		buildSettings();
+		return;
+	}
+
+	if (tab == TAB_MODS)
+	{
+		buildMods();
 		return;
 	}
 
