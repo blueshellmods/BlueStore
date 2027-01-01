@@ -1,6 +1,7 @@
 #include "VWii.hpp"
 #include "AboutScreen.hpp"
 #include "AppList.hpp"
+#include "FrontPage.hpp"
 #include "MainDisplay.hpp"
 #include "SettingsScreen.hpp"
 #include "Ui.hpp"
@@ -369,14 +370,12 @@ void AppList::buildHome(std::vector<Package>& packages)
 	int top = stacked ? SCREEN_HEIGHT + 24 : railY + 100 + 24;
 
 	// front page, in order; the first seven that are in a repo are shown
-	const char* wanted[] = { "pacmanduels", "sonicmania", "our64", "ppsspp", "wiiustation",
-		"dynamisal", "moonlight", "retroarch", "unboundhq", "uflow" };
 	auto lower = [](std::string text) {
 		for (auto& c : text) c = tolower((unsigned char)c);
 		return text;
 	};
 	std::vector<Package*> picks;
-	for (auto name : wanted)
+	for (auto name : FRONT_PAGE)
 		for (auto& package : packages)
 			if (picks.size() < 7 && (lower(package.getPackageName()) == name || lower(package.getTitle()) == name))
 			{
@@ -435,7 +434,7 @@ void AppList::buildHome(std::vector<Package>& packages)
 		});
 		addPill(hero, "Details", 214, heroHeight - 72, 150, Ui::CHIP, std::bind(&AppCard::displaySubscreen, card));
 
-		for (int i = 0; i < (int)picks.size(); i++)
+		for (int i = 0; picks.size() > 1 && i < (int)picks.size(); i++)
 		{
 			bool active = picks[i] == shown;
 			auto thumb = Ui::box<Ui::Tap>(this, 32 + i * 175, railY, 166, 100, active ? Ui::BLUE : Ui::CARD, 16);
@@ -451,6 +450,8 @@ void AppList::buildHome(std::vector<Package>& packages)
 			focusable.push_back(thumb);
 		}
 	}
+
+	if (!stacked && picks.size() < 2) top = railY + 10;
 
 	auto section = [this](const std::string& title, int sy, std::function<void()> seeAll) {
 		auto heading = Ui::label(this, title, 26, &Ui::white, 32, sy + 8);
