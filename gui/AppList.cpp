@@ -562,23 +562,51 @@ void AppList::buildLibrary(std::vector<Package>& packages)
 
 void AppList::buildMods()
 {
-	if (!modsLoaded) modsLoaded = Mods::load(mods);
+	auto button = [this](const std::string& name, int x, int top, int w, decltype(Ui::BLUE) color, std::function<void()> action) {
+		addPill(this, name, x, top, w, color, action)->tag = TAG_APP_CARD;
+	};
+	auto fetch = [this]() {
+		const Mods::Game* game = Mods::findGame(modGame);
+		if (game && Mods::load(*game, modPage + 1, mods, modsMore))
+		{
+			modPage++;
+			modMessage = "";
+		}
+		else
+			modMessage = "Couldn't reach GameBanana. Try again.";
+	};
 
-	const char* keys[] = { "", "nsmbu", "mk8", "splatoon", "sm3dw" };
-	const char* labels[] = { "All games", "NSMBU", "Mario Kart 8", "Splatoon", "3D World" };
-	for (int i = 0; i < 5; i++)
+	// first screen: a button for each game
+	if (modGame.empty())
 	{
-		std::string key = keys[i];
-		addPill(this, labels[i], 32 + i * 182, 152, 170, key == modGame ? Ui::BLUE : Ui::CHIP, [this, key]() {
-			modGame = key;
-			y = 0;
-			needsUpdate = true;
-		})->tag = TAG_APP_CARD;
+		Ui::label(this, "Pick a game", 24, &Ui::white, 32, 160)->tag = TAG_APP_CARD;
+		for (auto& g : Mods::GAMES)
+		{
+			int i = &g - Mods::GAMES;
+			std::string key = g.key;
+			button(g.name, 32 + (i % 2) * 616, 210 + (i / 2) * 90, 600, Ui::BLUE, [this, key, fetch]() {
+				modGame = key;
+				mods.clear();
+				modPage = 0;
+				modsMore = false;
+				y = 0;
+				fetch();
+				needsUpdate = true;
+			});
+		}
+		contentBottom = 420;
+		return;
 	}
-	std::string note = !modMessage.empty() ? modMessage
-		: !modsLoaded ? "Couldn't load mods. Check your connection, then reopen this tab."
-		: "Mods need SDCafiine. Your game's region is picked for you.";
-	Ui::label(this, note, 18, &Ui::muted, 32, 218)->tag = TAG_APP_CARD;
+
+	button("All games", 32, 152, 170, Ui::CHIP, [this]() {
+		modGame = "";
+		modMessage = "";
+		y = 0;
+		needsUpdate = true;
+	});
+	std::string note = !modMessage.empty() ? modMessage : std::string(Mods::findGame(modGame)->name) + " mods from GameBanana. Needs SDCafiine.";
+	Ui::label(this, note, 18, &Ui::muted, 226, 162)->tag = TAG_APP_CARD;
+	const int firstRow = 220;
 
 	int regions[8];
 	int count = 0;
@@ -586,11 +614,10 @@ void AppList::buildMods()
 		regions[&g - Mods::GAMES] = Mods::detectRegion(g);
 	for (auto& mod : mods)
 	{
-		if (!modGame.empty() && mod.game != modGame) continue;
 		int region = regions[Mods::findGame(mod.game) - Mods::GAMES];
 		bool have = Mods::installed(mod);
 
-		auto card = Ui::box(this, 32 + (count % 4) * 308, 256 + (count / 4) * 306, 292, 290, Ui::CARD, 20);
+		auto card = Ui::box(this, 32 + (count % 4) * 308, firstRow + (count / 4) * 306, 292, 290, Ui::CARD, 20);
 		card->tag = TAG_APP_CARD;
 		auto art = card->createNode<NetImageElement>(mod.icon.c_str(),
 			[]() { return new ImageElement(RAMFS "res/default.png"); });
@@ -599,7 +626,7 @@ void AppList::buildMods()
 		art->position(12, 12);
 		auto name = Ui::label(card, mod.title, 18, &Ui::white, 14, 170);
 		Ui::fit(name, mod.title, 264);
-		std::string sub = mod.gameName + (region < 0 ? "" : std::string(" \u00b7 ") + Mods::REGIONS[region]);
+		std::string sub = mod.author + (region < 0 ? "" : std::string(" \u00b7 ") + Mods::REGIONS[region]);
 		auto info = Ui::label(card, sub, 14, &Ui::muted, 14, 196);
 		Ui::fit(info, sub, 264);
 
@@ -609,17 +636,9 @@ void AppList::buildMods()
 			if (have)
 				modMessage = Mods::remove(copy);
 			else if (region < 0)
-				modMessage = "Install " + copy.gameName + " (or insert its disc) first.";
+				modMessage = "Install " + std::string(Mods::findGame(copy.game)->name) + " (or insert its disc) first.";
 			else
 			{
-				// two mods for one game can replace the same files
-				for (auto& other : mods)
-					if (other.game == copy.game && Mods::installed(other))
-					{
-						modMessage = "Remove " + other.title + " first: one mod per game.";
-						needsUpdate = true;
-						return;
-					}
 				modMessage = "Downloading " + copy.title + "... please wait.";
 				needsUpdate = true;
 				RootDisplay::deferAction([this, copy, region]() {
@@ -633,9 +652,13 @@ void AppList::buildMods()
 		});
 		count++;
 	}
-	if (modsLoaded && count == 0)
-		Ui::label(this, "No mods for this game yet.", 20, &Ui::muted, 32, 270)->tag = TAG_APP_CARD;
-	contentBottom = 256 + ((count + 3) / 4) * 306 + 16;
+	int end = firstRow + ((count + 3) / 4) * 306;
+	if (modsMore || modPage == 0)
+		button(modPage ? "Load more" : "Try again", 490, end, 300, Ui::BLUE, [this, fetch]() {
+			fetch();
+			needsUpdate = true;
+		});
+	contentBottom = end + 80;
 }
 
 void AppList::buildSettings()

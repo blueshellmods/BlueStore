@@ -78,7 +78,8 @@ public:
 	std::string browseCategory = "_all";
 	void buildMods();
 	std::vector<Mods::Mod> mods;
-	bool modsLoaded = false;
+	bool modsMore = false;
+	int modPage = 0;
 	std::string modGame = "", modMessage = "";
 	std::string featured = "pacmanduels"; // app in the Home showcase
 	bool showUpdates = false; // which half of the Library is open

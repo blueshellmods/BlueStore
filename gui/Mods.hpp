@@ -14,19 +14,19 @@
 #define MOD_SD "./sdroot/"
 #endif
 
-#define MOD_CATALOGUE "https://blueshellmods.github.io/bluestore-apps/"
+#define GB_API "https://gamebanana.com/apiv11/Mod/"
 
 namespace Mods
 {
-struct Mod { std::string id, title, author, game, gameName, zip, icon; };
+struct Mod { std::string id, title, author, game, icon; };
 
 inline const char* const REGIONS[] = { "USA", "EUR", "JPN" };
-struct Game { const char* key; const char* name; unsigned long long ids[3]; };
+struct Game { const char* key; int banana; const char* name; unsigned long long ids[3]; };
 static const Game GAMES[] = {
-	{ "nsmbu", "New Super Mario Bros. U", { 0x0005000010101D00ULL, 0x0005000010101E00ULL, 0x0005000010101C00ULL } },
-	{ "mk8", "Mario Kart 8", { 0x000500001010EC00ULL, 0x000500001010ED00ULL, 0x000500001010EB00ULL } },
-	{ "splatoon", "Splatoon", { 0x0005000010176900ULL, 0x0005000010176A00ULL, 0x0005000010162B00ULL } },
-	{ "sm3dw", "Super Mario 3D World", { 0x0005000010145C00ULL, 0x0005000010145D00ULL, 0x0005000010106100ULL } },
+	{ "nsmbu", 6391, "New Super Mario Bros. U", { 0x0005000010101D00ULL, 0x0005000010101E00ULL, 0x0005000010101C00ULL } },
+	{ "mk8", 5709, "Mario Kart 8", { 0x000500001010EC00ULL, 0x000500001010ED00ULL, 0x000500001010EB00ULL } },
+	{ "splatoon", 6170, "Splatoon", { 0x0005000010176900ULL, 0x0005000010176A00ULL, 0x0005000010162B00ULL } },
+	{ "sm3dw", 5872, "Super Mario 3D World", { 0x0005000010145C00ULL, 0x0005000010145D00ULL, 0x0005000010106100ULL } },
 };
 
 inline const Game* findGame(const std::string& key)
@@ -72,27 +72,62 @@ inline bool installed(const Mod& mod)
 	return false;
 }
 
-inline bool load(std::vector<Mod>& mods)
+inline std::string text(const rapidjson::Value& item, const char* key)
+{
+	return item.IsObject() && item.HasMember(key) && item[key].IsString() ? std::string(item[key].GetString()) : std::string();
+}
+
+inline bool getJson(const std::string& url, rapidjson::Document& doc)
 {
 	std::string data;
-	if (!downloadFileToMemory(MOD_CATALOGUE "modcat.json", &data)) return false;
-	rapidjson::Document doc;
+	if (!downloadFileToMemory(url, &data)) return false;
 	doc.Parse(data.c_str());
-	if (doc.HasParseError() || !doc.IsArray()) return false;
-	mods.clear();
-	for (auto& item : doc.GetArray())
+	return !doc.HasParseError() && doc.IsObject();
+}
+
+// adds one page of a game's mods; content-rated and hidden ones are skipped
+inline bool load(const Game& game, int page, std::vector<Mod>& mods, bool& more)
+{
+	rapidjson::Document doc;
+	if (!getJson(std::string(GB_API "Index?_nPerpage=15&_aFilters%5BGeneric_Game%5D=") + std::to_string(game.banana) + "&_nPage=" + std::to_string(page), doc)
+		|| !doc.HasMember("_aRecords") || !doc["_aRecords"].IsArray()) return false;
+	for (auto& item : doc["_aRecords"].GetArray())
 	{
-		if (!item.IsObject()) continue;
-		auto text = [&item](const char* key) {
-			return item.HasMember(key) && item[key].IsString() ? std::string(item[key].GetString()) : std::string();
-		};
-		Mod mod = { text("id"), text("title"), text("author"), text("game"), "", text("zip"), text("icon") };
-		const Game* game = findGame(mod.game);
-		if (!game || mod.id.empty() || mod.id.find_first_of("/\\.") != std::string::npos) continue;
-		mod.gameName = game->name;
+		if (!item.IsObject() || !item.HasMember("_idRow") || !item["_idRow"].IsInt()) continue;
+		if (item.HasMember("_bHasContentRatings") && item["_bHasContentRatings"].IsTrue()) continue;
+		if (text(item, "_sInitialVisibility") == "hide") continue;
+		Mod mod = { "mod" + std::to_string(item["_idRow"].GetInt()), text(item, "_sName"), "", game.key, "" };
+		if (item.HasMember("_aSubmitter")) mod.author = text(item["_aSubmitter"], "_sName");
+		if (item.HasMember("_aPreviewMedia") && item["_aPreviewMedia"].IsObject() && item["_aPreviewMedia"].HasMember("_aImages"))
+		{
+			auto& images = item["_aPreviewMedia"]["_aImages"];
+			if (images.IsArray() && images.Size() > 0)
+				mod.icon = text(images[0], "_sBaseUrl") + "/" + text(images[0], images[0].HasMember("_sFile220") ? "_sFile220" : "_sFile");
+		}
 		mods.push_back(mod);
 	}
+	more = doc.HasMember("_aMetadata") && doc["_aMetadata"].IsObject() && doc["_aMetadata"].HasMember("_bIsComplete")
+		&& doc["_aMetadata"]["_bIsComplete"].IsFalse();
 	return true;
+}
+
+// the newest Wii U zip of a mod, or "" if it has none
+inline std::string zipUrl(const Mod& mod)
+{
+	rapidjson::Document doc;
+	if (!getJson(GB_API + mod.id.substr(3) + "/ProfilePage", doc) || !doc.HasMember("_aFiles") || !doc["_aFiles"].IsArray()) return "";
+	std::string best;
+	long long newest = -1;
+	for (auto& file : doc["_aFiles"].GetArray())
+	{
+		std::string name = text(file, "_sFile");
+		for (auto& c : name) c = tolower((unsigned char)c);
+		if (name.size() < 4 || name.compare(name.size() - 4, 4, ".zip") != 0) continue;
+		if (name.find("cemu") != std::string::npos && name.find("wiiu") == std::string::npos) continue;
+		long long date = file.HasMember("_tsDateAdded") && file["_tsDateAdded"].IsInt64() ? file["_tsDateAdded"].GetInt64() : 0;
+		if (date > newest) { newest = date; best = text(file, "_sDownloadUrl"); }
+	}
+	return best;
 }
 
 inline std::string remove(const Mod& mod)
@@ -108,25 +143,36 @@ inline std::string remove(const Mod& mod)
 inline std::string install(const Mod& mod, int region)
 {
 	const Game* game = findGame(mod.game);
-	if (!game || mod.zip.empty()) return "This mod can't be installed.";
+	std::string url = game ? zipUrl(mod) : "";
+	if (url.empty()) return "No Wii U .zip for this mod. Install it by hand from GameBanana.";
 	std::string target = folder(*game, region, mod.id), partial = target + ".part", zip = target + ".zip";
 	std::error_code error;
 	std::filesystem::remove_all(partial, error);
 	mkpath(target.substr(0, target.find_last_of('/')));
-	bool ok = downloadFileToDisk(MOD_CATALOGUE + mod.zip, zip, false);
+	bool ok = downloadFileToDisk(url, zip, false);
 	if (ok)
 	{
 		UnZip archive(zip);
 		ok = archive.IsValid();
 		int files = 0;
+		std::string root;
+		bool found = false;
 		for (auto& path : ok ? archive.PathDump() : std::vector<std::string>())
 		{
-			if (path.empty() || path.back() == '/') continue;
-			if (path.find("..") != std::string::npos || archive.ExtractFile(path, partial + "/" + path) != 0)
+			if (path.empty() || path.back() == '/' || path.find("..") != std::string::npos) continue;
+			std::string slashed = "/" + path;
+			size_t at = slashed.find("/content/");
+			if (at == std::string::npos) at = slashed.find("/aoc/");
+			if (at == std::string::npos) continue;
+			std::string prefix = path.substr(0, at);
+			// two different roots means the zip holds several versions
+			if ((found && prefix != root) || archive.ExtractFile(path, partial + "/" + path.substr(at)) != 0)
 			{
 				ok = false;
 				break;
 			}
+			root = prefix;
+			found = true;
 			files++;
 		}
 		ok = ok && files > 0;
@@ -141,8 +187,8 @@ inline std::string install(const Mod& mod, int region)
 	if (!ok)
 	{
 		std::filesystem::remove_all(partial, error);
-		return "Install failed. Check your connection and SD card space.";
+		return "Couldn't install: it may need installing by hand, or check SD card space.";
 	}
-	return mod.title + " installed. Turn on SDCafiine, then start the game.";
+	return mod.title + " installed. Start the game and pick it in SDCafiine.";
 }
 }
