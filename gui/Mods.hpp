@@ -4,6 +4,7 @@
 #include "../libs/get/src/ZipUtil.hpp"
 #include "rapidjson/document.h"
 #include <cstdio>
+#include <fstream>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -21,12 +22,13 @@ namespace Mods
 struct Mod { std::string id, title, author, game, icon; };
 
 inline const char* const REGIONS[] = { "USA", "EUR", "JPN" };
-struct Game { const char* key; int banana; const char* name; unsigned long long ids[3]; };
-static const Game GAMES[] = {
-	{ "nsmbu", 6391, "New Super Mario Bros. U", { 0x0005000010101D00ULL, 0x0005000010101E00ULL, 0x0005000010101C00ULL } },
-	{ "mk8", 5709, "Mario Kart 8", { 0x000500001010EC00ULL, 0x000500001010ED00ULL, 0x000500001010EB00ULL } },
-	{ "splatoon", 6170, "Splatoon", { 0x0005000010176900ULL, 0x0005000010176A00ULL, 0x0005000010162B00ULL } },
-	{ "sm3dw", 5872, "Super Mario 3D World", { 0x0005000010145C00ULL, 0x0005000010145D00ULL, 0x0005000010106100ULL } },
+struct Game { std::string key; int banana; std::string name, icon; unsigned long long ids[3]; };
+// used until the full list has been downloaded
+inline std::vector<Game> GAMES = {
+	{ "6391", 6391, "New Super Mario Bros. U", "", { 0x0005000010101D00ULL, 0x0005000010101E00ULL, 0x0005000010101C00ULL } },
+	{ "5709", 5709, "Mario Kart 8", "", { 0x000500001010EC00ULL, 0x000500001010ED00ULL, 0x000500001010EB00ULL } },
+	{ "6170", 6170, "Splatoon", "", { 0x0005000010176900ULL, 0x0005000010176A00ULL, 0x0005000010162B00ULL } },
+	{ "5872", 5872, "Super Mario 3D World", "", { 0x0005000010145C00ULL, 0x0005000010145D00ULL, 0x0005000010106100ULL } },
 };
 
 inline const Game* findGame(const std::string& key)
@@ -45,6 +47,7 @@ inline int detectRegion(const Game& game)
 	int found = -1;
 	for (int i = 0; i < 3 && found < 0; i++)
 	{
+		if (!game.ids[i]) continue;
 		alignas(0x40) MCPTitleListType info;
 		if (MCP_GetTitleInfo(handle, game.ids[i], &info) == 0) found = i;
 	}
@@ -83,6 +86,29 @@ inline bool getJson(const std::string& url, rapidjson::Document& doc)
 	if (!downloadFileToMemory(url, &data)) return false;
 	doc.Parse(data.c_str());
 	return !doc.HasParseError() && doc.IsObject();
+}
+
+inline void loadGames()
+{
+	static bool loaded = false;
+	std::string data;
+	if (loaded || !downloadFileToMemory("https://blueshellmods.github.io/bluestore-apps/modgames.json", &data)) return;
+	rapidjson::Document doc;
+	doc.Parse(data.c_str());
+	if (doc.HasParseError() || !doc.IsArray() || doc.Empty()) return;
+	std::vector<Game> list;
+	for (auto& item : doc.GetArray())
+	{
+		if (!item.IsObject() || !item.HasMember("banana") || !item["banana"].IsInt()) continue;
+		int banana = item["banana"].GetInt();
+		Game game = { std::to_string(banana), banana, text(item, "name"), text(item, "icon"), { 0, 0, 0 } };
+		if (item.HasMember("ids") && item["ids"].IsArray())
+			for (int i = 0; i < 3 && i < (int)item["ids"].Size(); i++)
+				if (item["ids"][i].IsString()) game.ids[i] = strtoull(item["ids"][i].GetString(), nullptr, 16);
+		list.push_back(game);
+	}
+	GAMES = list;
+	loaded = true;
 }
 
 // adds one page of a game's mods; content-rated and hidden ones are skipped
@@ -128,6 +154,25 @@ inline std::string zipUrl(const Mod& mod)
 		if (date > newest) { newest = date; best = text(file, "_sDownloadUrl"); }
 	}
 	return best;
+}
+
+struct Installed { std::string title, path; };
+
+inline std::vector<Installed> listInstalled()
+{
+	std::vector<Installed> found;
+	std::error_code error;
+	for (std::filesystem::directory_iterator title(MOD_SD "wiiu/sdcafiine", error), end; !error && title != end; title.increment(error))
+	{
+		std::error_code inner;
+		for (std::filesystem::directory_iterator mod(title->path(), inner); !inner && mod != end; mod.increment(inner))
+		{
+			std::ifstream file(mod->path() / "bluestore.txt");
+			std::string name;
+			if (std::getline(file, name)) found.push_back({ name, mod->path().string() });
+		}
+	}
+	return found;
 }
 
 inline std::string remove(const Mod& mod)
@@ -189,6 +234,7 @@ inline std::string install(const Mod& mod, int region)
 		std::filesystem::remove_all(partial, error);
 		return "Couldn't install: it may need installing by hand, or check SD card space.";
 	}
+	std::ofstream(target + "/bluestore.txt") << mod.title;
 	return mod.title + " installed. Start the game and pick it in SDCafiine.";
 }
 }

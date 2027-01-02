@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "VWii.hpp"
 #include <fstream>
 #include <sstream>
@@ -164,6 +165,23 @@ void AppDetails::proceed()
 {
 	if (this->operating) return;
 
+	if (package->getStatus() != INSTALLED)
+	{
+		std::error_code error;
+		auto space = std::filesystem::space(".", error);
+		// sizes are in KB; the zip and its contents are both on the card for a moment
+		auto needed = (static_cast<std::uintmax_t>(package->getDownloadSize()) + package->getExtractedSize()) * 1024;
+		if (!error && space.available > 0 && space.available < needed && appList)
+		{
+			Ui::sfx("error");
+			appList->notice = "Not enough SD card space. Free about " + std::to_string((needed - space.available) / 1048576 + 1) + " MB and try again.";
+			appList->y = 0;
+			appList->needsUpdate = true;
+			RootDisplay::popScreen();
+			return;
+		}
+	}
+
 	// check for an existing partial download if installing/updating
 	bool isInstalling = package->getStatus() != INSTALLED;
 	if (isInstalling) {
@@ -243,18 +261,20 @@ void AppDetails::startInstallOrRemove(bool resume)
 	// if we're installing ourselves, we need to quit after on switch
 	preInstallHook();
 
+	bool failed = false;
+
 	// install or remove this package based on the package status
 	if (this->package->getStatus() == INSTALLED)
 		get->remove(*package);
 	else
 	{
-		get->install(*package, resume);
+		failed = !get->install(*package, resume);
 		// save the icon to the SD card, for offline use
 		// TODO: save directly from the texture cache instead of a new network call
 		auto iconSavePath = std::string(get->mPkg_path) + "/" + package->getPackageName() + "/icon.png";
 		
 		std::string iconData;
-		if (downloadFileToMemory(package->getIconUrl().c_str(), &iconData)) {
+		if (!failed && downloadFileToMemory(package->getIconUrl().c_str(), &iconData)) {
 			std::ofstream iconFile(iconSavePath, std::ios::binary);
 			if (iconFile.is_open()) {
 				iconFile.write(iconData.c_str(), iconData.size());
@@ -272,8 +292,13 @@ void AppDetails::startInstallOrRemove(bool resume)
 		return;
 	}
 
-	Ui::sfx("done");
+	Ui::sfx(failed ? "error" : "done");
 	auto* appListPtr = this->appList;
+	if (failed && appListPtr)
+	{
+		appListPtr->notice = "Couldn't download " + package->getTitle() + ". Check your connection and try again.";
+		appListPtr->y = 0;
+	}
 	
 	// pop two screens to dismiss progress + appdetails
 	// (these calls are deferred, so appListPtr is still valid)

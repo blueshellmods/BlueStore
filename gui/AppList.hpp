@@ -77,6 +77,12 @@ public:
 
 	std::string browseCategory = "_all";
 	void buildMods();
+	void buildTab();
+	void loadMods();
+	void updateAll();
+	void rememberView();
+	std::string confirmRemove;
+	std::string notice;
 	std::vector<Mods::Mod> mods;
 	bool modsMore = false;
 	int modPage = 0;

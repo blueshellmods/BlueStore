@@ -107,6 +107,36 @@ bool AppList::process(InputEvents* event)
 		return ret;
 	}
 
+	if (event->pressed(B_BUTTON) && tab != TAB_HOME)
+	{
+		// inside a game's mods, go back to the games; anywhere else, go Home
+		if (tab == TAB_MODS && !modGame.empty())
+		{
+			modGame = "";
+			modMessage = "";
+			y = 0;
+			needsUpdate = true;
+			update();
+		}
+		else
+			openTab(TAB_HOME);
+		Ui::sfx("tab");
+		return true;
+	}
+	if (event->pressed(Y_BUTTON) && tab == TAB_BROWSE)
+	{
+		y = 0;
+		cycleSort();
+		return true;
+	}
+	if (event->pressed(X_BUTTON))
+	{
+		y = 0;
+		gliding = false;
+		highlighted = touchMode ? -1 : 0;
+		return true;
+	}
+
 	if (event->isTouchDown())
 	{
 		gliding = false;
@@ -519,6 +549,11 @@ void AppList::buildLibrary(std::vector<Package>& packages)
 			needsUpdate = true;
 		})->tag = TAG_APP_CARD;
 
+	std::error_code spaceError;
+	auto space = std::filesystem::space(".", spaceError);
+	if (!spaceError && space.available > 0 && space.available != static_cast<std::uintmax_t>(-1))
+		Ui::label(this, std::to_string(space.available / 1048576) + " MB free on SD card", 18, &Ui::muted, 240, 112)->tag = TAG_APP_CARD;
+
 	int ry = 164;
 	for (auto& package : packages)
 	{
@@ -530,7 +565,7 @@ void AppList::buildLibrary(std::vector<Package>& packages)
 		appArt(rowBox, package, 18, 14, 88, 64);
 		auto name = Ui::label(rowBox, package.getTitle(), 20, &Ui::white, 124, 18);
 		Ui::fit(name, package.getTitle(), 700);
-		Ui::label(rowBox, appKind(package) + (status == UPDATE ? " · Update available" : " · Installed"), 15, &Ui::muted, 124, 52);
+		Ui::label(rowBox, appKind(package) + " · v" + package.getVersion() + " · " + package.getHumanExtractedSize() + (status == UPDATE ? " · Update available" : ""), 15, &Ui::muted, 124, 52);
 
 		auto card = createNode<AppCard>(package, this, 0, false);
 		card->tag = TAG_APP_CARD;
@@ -555,17 +590,81 @@ void AppList::buildLibrary(std::vector<Package>& packages)
 		});
 		ry += 106;
 	}
+	if (!showUpdates)
+		for (auto& mod : Mods::listInstalled())
+		{
+			auto rowBox = Ui::box(this, 32, ry, SCREEN_WIDTH - 64, 92, Ui::CARD, 20);
+			rowBox->tag = TAG_APP_CARD;
+			auto name = Ui::label(rowBox, mod.title, 20, &Ui::white, 124, 18);
+			Ui::fit(name, mod.title, 700);
+			Ui::label(rowBox, "SDCafiine mod \u00b7 Installed", 15, &Ui::muted, 124, 52);
+			std::string path = mod.path;
+			addPill(rowBox, confirmRemove == path ? "Sure?" : "Remove", 1078, 20, 120, Ui::CHIP, [this, path]() {
+				if (confirmRemove != path)
+				{
+					confirmRemove = path;
+					needsUpdate = true;
+					return;
+				}
+				confirmRemove = "";
+				std::error_code error;
+				std::filesystem::remove_all(path, error);
+				needsUpdate = true;
+			});
+			ry += 106;
+		}
+	if (showUpdates && ry > 164)
+		addPill(this, "Update all", 820, 96, 150, Ui::BLUE, [this]() {
+			updateAll();
+		})->tag = TAG_APP_CARD;
 	if (ry == 164)
 		Ui::label(this, showUpdates ? "Everything is up to date." : "Nothing installed yet. Find apps in Browse.", 20, &Ui::muted, 32, 180)->tag = TAG_APP_CARD;
 	contentBottom = ry + 16;
 }
 
-void AppList::buildMods()
+void AppList::updateAll()
 {
-	auto button = [this](const std::string& name, int x, int top, int w, decltype(Ui::BLUE) color, std::function<void()> action) {
-		addPill(this, name, x, top, w, color, action)->tag = TAG_APP_CARD;
-	};
-	auto fetch = [this]() {
+	notice = "Updating your apps. This can take a while, don't turn off your Wii U.";
+	needsUpdate = true;
+	RootDisplay::deferAction([this]() {
+		update();
+		RootDisplay::mainDisplay->render(NULL);
+
+		// collect names first, since installing refreshes the package list
+		std::vector<std::string> names;
+		for (auto& package : get->getPackages())
+			// BlueStore updates itself from its own page, which restarts it safely
+			if (package->getStatus() == UPDATE && package->getPackageName() != APP_SHORTNAME)
+				names.push_back(package->getPackageName());
+
+		int done = 0, failed = 0;
+		for (auto& name : names)
+		{
+			notice = "Updating " + std::to_string(done + failed + 1) + " of " + std::to_string(names.size()) + ": " + name;
+			update();
+			RootDisplay::mainDisplay->render(NULL);
+			for (auto& package : get->getPackages())
+				if (package->getPackageName() == name)
+				{
+					get->install(*package) ? done++ : failed++;
+					break;
+				}
+		}
+
+		notice = std::to_string(done) + " updated" + (failed ? ", " + std::to_string(failed) + " failed. Try those again." : ".");
+		needsUpdate = true;
+	});
+}
+
+void AppList::loadMods()
+{
+	modMessage = "Loading from GameBanana...";
+	needsUpdate = true;
+	RootDisplay::deferAction([this]() {
+		// draw the message before the download holds up the screen
+		update();
+		RootDisplay::mainDisplay->render(NULL);
+
 		const Mods::Game* game = Mods::findGame(modGame);
 		if (game && Mods::load(*game, modPage + 1, mods, modsMore))
 		{
@@ -574,27 +673,44 @@ void AppList::buildMods()
 		}
 		else
 			modMessage = "Couldn't reach GameBanana. Try again.";
-	};
+		needsUpdate = true;
+	});
+}
 
-	// first screen: a button for each game
+void AppList::buildMods()
+{
+	auto button = [this](const std::string& name, int x, int top, int w, decltype(Ui::BLUE) color, std::function<void()> action) {
+		addPill(this, name, x, top, w, color, action)->tag = TAG_APP_CARD;
+	};
+	Mods::loadGames();
+
+	// first screen: a card for each game, like the app cards
 	if (modGame.empty())
 	{
-		Ui::label(this, "Pick a game", 24, &Ui::white, 32, 160)->tag = TAG_APP_CARD;
+		int i = 0;
 		for (auto& g : Mods::GAMES)
 		{
-			int i = &g - Mods::GAMES;
+			auto card = Ui::box(this, 32 + (i % 4) * 308, 160 + (i / 4) * 246, 292, 230, Ui::CARD, 20);
+			card->tag = TAG_APP_CARD;
+			auto art = card->createNode<NetImageElement>(g.icon.c_str(),
+				[]() { return new ImageElement(RAMFS "res/default.png"); });
+			art->resize(268, 130);
+			art->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
+			art->position(12, 12);
+			auto name = Ui::label(card, g.name, 18, &Ui::white, 14, 148);
+			Ui::fit(name, g.name, 264);
 			std::string key = g.key;
-			button(g.name, 32 + (i % 2) * 616, 210 + (i / 2) * 90, 600, Ui::BLUE, [this, key, fetch]() {
+			addPill(card, "Browse mods", 12, 178, 268, Ui::BLUE, [this, key]() {
 				modGame = key;
 				mods.clear();
 				modPage = 0;
 				modsMore = false;
 				y = 0;
-				fetch();
-				needsUpdate = true;
+				loadMods();
 			});
+			i++;
 		}
-		contentBottom = 420;
+		contentBottom = 160 + ((i + 3) / 4) * 246 + 16;
 		return;
 	}
 
@@ -608,13 +724,10 @@ void AppList::buildMods()
 	Ui::label(this, note, 18, &Ui::muted, 226, 162)->tag = TAG_APP_CARD;
 	const int firstRow = 220;
 
-	int regions[8];
 	int count = 0;
-	for (auto& g : Mods::GAMES)
-		regions[&g - Mods::GAMES] = Mods::detectRegion(g);
+	const int region = Mods::detectRegion(*Mods::findGame(modGame));
 	for (auto& mod : mods)
 	{
-		int region = regions[Mods::findGame(mod.game) - Mods::GAMES];
 		bool have = Mods::installed(mod);
 
 		auto card = Ui::box(this, 32 + (count % 4) * 308, firstRow + (count / 4) * 306, 292, 290, Ui::CARD, 20);
@@ -630,10 +743,12 @@ void AppList::buildMods()
 		auto info = Ui::label(card, sub, 14, &Ui::muted, 14, 196);
 		Ui::fit(info, sub, 264);
 
-		std::string action = have ? "Remove" : region < 0 ? "Game not found" : "Install";
+		std::string action = have ? (confirmRemove == mod.id ? "Press again" : "Remove") : region < 0 ? "Game not found" : "Install";
 		Mods::Mod copy = mod;
 		addPill(card, action, 12, 226, 268, have ? Ui::CHIP : Ui::BLUE, [this, copy, have, region]() {
-			if (have)
+			if (have && confirmRemove != copy.id)
+				confirmRemove = copy.id;
+			else if (have)
 				modMessage = Mods::remove(copy);
 			else if (region < 0)
 				modMessage = "Install " + std::string(Mods::findGame(copy.game)->name) + " (or insert its disc) first.";
@@ -654,9 +769,8 @@ void AppList::buildMods()
 	}
 	int end = firstRow + ((count + 3) / 4) * 306;
 	if (modsMore || modPage == 0)
-		button(modPage ? "Load more" : "Try again", 490, end, 300, Ui::BLUE, [this, fetch]() {
-			fetch();
-			needsUpdate = true;
+		button(modPage ? "Load more" : "Try again", 490, end, 300, Ui::BLUE, [this]() {
+			loadMods();
 		});
 	contentBottom = end + 80;
 }
@@ -707,6 +821,46 @@ void AppList::buildSettings()
 
 void AppList::update()
 {
+	buildTab();
+
+	// an error message stays on screen until it's dismissed
+	if (!notice.empty())
+		addPill(this, notice + "   (OK)", 140, SCREEN_HEIGHT - 80, SCREEN_WIDTH - 280, Ui::BLUE, [this]() {
+			notice = "";
+			needsUpdate = true;
+		})->tag = TAG_APP_CARD;
+}
+
+void AppList::rememberView()
+{
+	static bool loaded = false;
+	static std::string saved;
+	const char* path = "./.get/view.txt";
+	if (!loaded)
+	{
+		loaded = true;
+		std::ifstream file(path);
+		int console;
+		std::string category;
+		int order = -1;
+		if (file >> console >> category && console >= 0 && console < 3)
+		{
+			if (file >> order && order >= 0 && order < TOTAL_SORTS) sortMode = order;
+			platform = console;
+			browseCategory = category;
+		}
+		saved = std::to_string(platform) + " " + browseCategory + " " + std::to_string(sortMode);
+	}
+	std::string now = std::to_string(platform) + " " + browseCategory + " " + std::to_string(sortMode);
+	if (now != saved)
+	{
+		std::ofstream(path) << now;
+		saved = now;
+	}
+}
+
+void AppList::buildTab()
+{
 	needsUpdate = false;
 	if (!get)
 		return;
@@ -720,6 +874,8 @@ void AppList::update()
 		elements.end());
 	focusable.clear();
 	contentBottom = SCREEN_HEIGHT;
+
+	rememberView();
 
 	// still on the splash screen
 	if (((MainDisplay*)RootDisplay::mainDisplay)->spinner)
@@ -774,6 +930,43 @@ void AppList::update()
 				})->tag = TAG_APP_CARD;
 			}
 			buildGrid(packages, 232);
+
+			static const char* sorts[] = { "Default", "Popular", "A to Z", "Largest", "Shuffled" };
+			addPill(this, std::string("Sort: ") + sorts[sortMode % TOTAL_SORTS], 900, 162, 220, Ui::CHIP, [this]() {
+				y = 0;
+				sortMode = (sortMode + 1) % TOTAL_SORTS;
+				needsUpdate = true;
+			})->tag = TAG_APP_CARD;
+			Ui::label(this, std::to_string(totalCount) + (totalCount == 1 ? " app" : " apps"), 18, &Ui::muted, 240, 112)->tag = TAG_APP_CARD;
+
+			std::vector<std::string> shown;
+			for (auto& package : packages)
+				if (browseCategory == "_all" ? package.getCategory() != "theme" : shortCategory(package) == browseCategory)
+					shown.push_back(package.getPackageName());
+			if (!shown.empty())
+				addPill(this, "Random", 1132, 162, 116, Ui::CHIP, [this, shown]() {
+					std::string pick = shown[randDevice() % shown.size()];
+					RootDisplay::deferAction([this, pick]() {
+					for (auto& package : loadPackages(false))
+						if (package.getPackageName() == pick)
+						{
+							auto card = createNode<AppCard>(package, this, 0, false);
+							card->tag = TAG_APP_CARD;
+							card->hide();
+							auto details = std::make_unique<AppDetails>(*card->package, this, card);
+							auto ptr = details.get();
+							RootDisplay::pushScreen(std::move(details));
+							ptr->launch();
+							break;
+						}
+					});
+				})->tag = TAG_APP_CARD;
+			else
+				addPill(this, "Nothing here. Show everything", 440, 260, 400, Ui::BLUE, [this]() {
+					browseCategory = "_all";
+					platform = 0;
+					needsUpdate = true;
+				})->tag = TAG_APP_CARD;
 		}
 		else
 		{
