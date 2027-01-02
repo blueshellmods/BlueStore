@@ -101,7 +101,7 @@ inline void loadGames()
 	{
 		if (!item.IsObject() || !item.HasMember("banana") || !item["banana"].IsInt()) continue;
 		int banana = item["banana"].GetInt();
-		Game game = { std::to_string(banana), banana, text(item, "name"), text(item, "icon"), { 0, 0, 0 } };
+		Game game = { std::to_string(banana), banana, text(item, "name"), text(item, item.HasMember("banner") && !text(item, "banner").empty() ? "banner" : "icon"), { 0, 0, 0 } };
 		if (item.HasMember("ids") && item["ids"].IsArray())
 			for (int i = 0; i < 3 && i < (int)item["ids"].Size(); i++)
 				if (item["ids"][i].IsString()) game.ids[i] = strtoull(item["ids"][i].GetString(), nullptr, 16);

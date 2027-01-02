@@ -129,6 +129,26 @@ bool AppList::process(InputEvents* event)
 		cycleSort();
 		return true;
 	}
+	// ZL/ZR: switch category in Browse, jump a page elsewhere
+	if (event->pressed(ZL_BUTTON) || event->pressed(ZR_BUTTON))
+	{
+		int step = event->pressed(ZR_BUTTON) ? 1 : -1;
+		gliding = false;
+		if (tab == TAB_BROWSE)
+		{
+			const char* values[] = { "_all", "game", "emu", "tool", "media" };
+			int i = 0;
+			while (i < 4 && browseCategory != values[i]) i++;
+			browseCategory = values[(i + step + 5) % 5];
+			y = 0;
+			needsUpdate = true;
+		}
+		else
+			y = std::max(std::min(0, y - step * 500), std::min(0, SCREEN_HEIGHT - contentBottom));
+		highlighted = touchMode ? -1 : 0;
+		Ui::sfx("tab");
+		return true;
+	}
 	if (event->pressed(X_BUTTON))
 	{
 		y = 0;
@@ -489,7 +509,7 @@ void AppList::buildHome(std::vector<Package>& packages)
 		addPill(this, "See all", SCREEN_WIDTH - 152, sy, 120, Ui::CARD, std::move(seeAll))->tag = TAG_APP_CARD;
 	};
 	auto browse = [this](const std::string& category, int console) {
-		browseCategory = category;
+		browseCategory = category == "mod" ? "_all" : category;
 		openTab(TAB_BROWSE);
 		platform = console;
 	};
@@ -918,9 +938,9 @@ void AppList::buildTab()
 
 		if (tab == TAB_BROWSE)
 		{
-			const char* names[] = { "Everything", "Games", "Emulators", "Tools", "Media", "Mods" };
-			const char* values[] = { "_all", "game", "emu", "tool", "media", "mod" };
-			for (int i = 0; i < 6; i++)
+			const char* names[] = { "Everything", "Games", "Emulators", "Tools", "Media" };
+			const char* values[] = { "_all", "game", "emu", "tool", "media" };
+			for (int i = 0; i < 5; i++)
 			{
 				std::string value = values[i];
 				addPill(this, names[i], 32 + i * 142, 162, 130, value == browseCategory ? Ui::BLUE : Ui::CHIP, [this, value]() {
@@ -980,6 +1000,15 @@ void AppList::buildTab()
 			if (!keyboardProblem.empty())
 				Ui::label(this, keyboardProblem, 15, &Ui::muted, 340, 236)->tag = TAG_APP_CARD;
 			buildGrid(packages, 290);
+			if (!empty)
+			{
+				Ui::label(this, std::to_string(totalCount) + (totalCount == 1 ? " result" : " results"), 18, &Ui::muted, 200, 112)->tag = TAG_APP_CARD;
+				addPill(this, "Clear search", 1068, 96, 180, Ui::CHIP, [this]() {
+					sidebar->searchQuery = "";
+					y = 0;
+					needsUpdate = true;
+				})->tag = TAG_APP_CARD;
+			}
 		}
 	}
 
