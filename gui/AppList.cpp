@@ -714,7 +714,7 @@ void AppList::buildMods()
 			card->tag = TAG_APP_CARD;
 			auto art = card->createNode<NetImageElement>(g.icon.c_str(),
 				[]() { return new ImageElement(RAMFS "res/default.png"); });
-			art->resize(268, 130);
+			art->resize(268, 125);
 			art->setScaleMode(SCALE_PROPORTIONAL_WITH_BG);
 			art->position(12, 12);
 			auto name = Ui::label(card, g.name, 18, &Ui::white, 14, 148);
